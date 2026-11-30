@@ -72,7 +72,7 @@ public static class Inventory
 [DefaultExecutionOrder(-40)]
 public class ShardlightMenus : MonoBehaviour
 {
-    enum Screen { None, Main, Pause, Settings, Dialogue }
+    enum Screen { None, Main, Pause, Settings, Dialogue, EchoBriefing }
 
     [Header("Scenes")]
     public bool isMainMenu;
@@ -101,6 +101,7 @@ public class ShardlightMenus : MonoBehaviour
     InputAction pauseIn, invIn, interactIn;
     Behaviour desktopPlayer;
     WristInventory wristInventory;
+    ShardlightAudio soundscape;
     IInteractable focus;
     NPCDialogue npc; int line; float typed;
 
@@ -160,6 +161,7 @@ public class ShardlightMenus : MonoBehaviour
                 teleport.controllerTeleport = false; // Existing XRI controller teleport remains in charge.
             }
         }
+        soundscape = gameObject.AddComponent<ShardlightAudio>();
         ApplySettings();
         Show(isMainMenu ? Screen.Main : Screen.None);
     }
@@ -175,12 +177,18 @@ public class ShardlightMenus : MonoBehaviour
     // ---------------------------------------------------------------- per frame
     void Update()
     {
+        if (soundscape && soundscape.InTrial)
+        {
+            if (soundscape.Tick(pauseIn.WasPressedThisFrame(), interactIn.WasPressedThisFrame())) Show(Screen.Pause);
+            return;
+        }
         if (pauseIn.WasPressedThisFrame())
         {
             if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
             if (screen == Screen.None) Show(Screen.Pause);
             else if (screen == Screen.Settings) Show(back);
             else if (screen == Screen.Pause) Show(Screen.None);
+            else if (screen == Screen.EchoBriefing) Show(Screen.Pause);
         }
         else if (invIn.WasPressedThisFrame() && !vr && wristInventory && screen == Screen.None)
             wristInventory.ToggleDesktop();
@@ -245,12 +253,34 @@ public class ShardlightMenus : MonoBehaviour
                 Button(m, "Quit", Quit);
                 break;
             case Screen.Pause:
-                var p = Panel(Vector2.zero, new Vector2(520, 600), "PAUSED", "The ruins wait for you");
+                var p = Panel(Vector2.zero, new Vector2(580, 690), "PAUSED", "The ruins wait for you");
                 Button(p, "Resume", () => Show(Screen.None));
                 Button(p, "Satchel (Inventory)", () => { Show(Screen.None); if (vr) ShardlightHUD.ShowHint("Hold your {left wrist} steady and look at the watch. Touch it with your right fingertip and slide to browse."); else wristInventory.ToggleDesktop(); });
+                Button(p, "Echo Trial (Audio Only)", () => Show(Screen.EchoBriefing));
                 Button(p, "Settings", () => Show(Screen.Settings));
                 Button(p, "Restart Area", () => { Time.timeScale = 1f; SceneManager.LoadScene(SceneManager.GetActiveScene().name); });
                 Button(p, "Main Menu", () => { Time.timeScale = 1f; SceneManager.LoadScene(mainMenuScene); });
+                break;
+            case Screen.EchoBriefing:
+                var trial = Panel(Vector2.zero, new Vector2(760, 690), "ECHO TRIAL", "Tune three relays to restore the light");
+                var instructions = Label(trial,
+                    "Stand or sit still. Move with the controls and follow the pings.\n" +
+                    "Face each sound and approach until you hear two equal notes.\n" +
+                    "Interact to tune the relay. Three tuned relays restore sight.\n\n" +
+                    (vr ? "Move with the left stick or hold left pinch to move forward.\n" +
+                          "Turn your head. Tune with right trigger or right pinch.\n" +
+                          "Exit with the pause button or hold both pinches for one second."
+                        : "Move with WASD or left stick. Turn with mouse or right stick.\n" +
+                          "Tune with E or gamepad X. Exit with Esc or Start."),
+                    26, textColor, TextAlignmentOptions.Center);
+                instructions.gameObject.AddComponent<LayoutElement>().preferredHeight = 235;
+                var trialStatus = Label(trial, "", 24, gold, TextAlignmentOptions.Center);
+                trialStatus.gameObject.AddComponent<LayoutElement>().preferredHeight = 36;
+                Button(trial, "Begin Echo Trial", () =>
+                {
+                    if (!soundscape.Begin(vr)) trialStatus.text = "Turn up Volume in Settings before starting.";
+                });
+                Button(trial, "Back", () => Show(Screen.Pause));
                 break;
             case Screen.Settings:
                 var st = Panel(Vector2.zero, new Vector2(620, 640), "SETTINGS", "Saved automatically");
