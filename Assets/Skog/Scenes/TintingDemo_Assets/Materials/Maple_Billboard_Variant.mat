@@ -8,8 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Maple_Billboard_Variant
-  m_Shader: {fileID: -6465566751694194690, guid: ae8cf457bbc4ceb44a59d3a620480ea4,
-    type: 3}
+  m_Shader: {fileID: -6465566751694194690, guid: ae8cf457bbc4ceb44a59d3a620480ea4, type: 3}
   m_Parent: {fileID: 2100000, guid: fa1226b79e96aa84897ae06341c91fe6, type: 2}
   m_ModifiedSerializedProperties: 2
   m_ValidKeywords:

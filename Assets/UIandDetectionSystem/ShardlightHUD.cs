@@ -54,11 +54,22 @@ public class ShardlightHUD : MonoBehaviour
     public static float StaminaUsedAt = -9f;
     /// True while the player aims a bow or bomb (desktop): zooms the view, slows movement, tightens the reticle.
     public static bool Aiming;
+    /// Spirit 0-1: fills while praying, fades slowly, and speeds up stamina recovery (DesktopForestPlayer).
+    public static float Spirit = .5f;
+    /// True while the player kneels in prayer: the screen gets a soft golden light.
+    public static bool Praying;
     public static void Heal(float amount) => Health = Mathf.Clamp01(Health + amount);
+    [Header("Safety check (start of the level)")]
+    [Tooltip("Pause at the start and ask the player to clear their space, then continue on the battle-cry pose (VR) or Enter (desktop).")]
+    public bool safetyCheck = true;
+    [Tooltip("Seconds the pose must be held.")] public float poseHold = 1f;
+    [Tooltip("The warrior picture on the safety tab. Empty = loads BattleCry from a Resources folder.")] public Texture2D safetyImage;
     [Header("Layout")]
     public bool forceVR;
     public TMP_FontAsset font;
-    public float vrDistance = 1.6f, vrScale = .0013f, vrDeadzone = 15f;
+    [Tooltip("VR visor: how far in front of your eyes the HUD sits (metres), how wide it spans (degrees), and how tightly it follows your head.")]
+    public float vrHudDistance = 1.1f, vrHudWidth = 80f, vrFollow = 10f;
+    Quaternion hudRot;
     [Header("Colours")]
     public Color gold = new Color(1f, .82f, .42f), panel = new Color(.08f, .07f, .09f, .82f), textColor = new Color(.97f, .94f, .87f);
     public Color calm = new Color(.62f, .76f, .92f), suspicious = new Color(1f, .8f, .25f), detected = new Color(1f, .3f, .2f);
@@ -68,23 +79,27 @@ public class ShardlightHUD : MonoBehaviour
 
     public static ShardlightHUD Instance { get; private set; }
     static readonly List<string> shards = new List<string>();
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset0() { Instance = null; shards.Clear(); Health = Stamina = 1f; Exhausted = false; }
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void Reset0() { Instance = null; shards.Clear(); Health = Stamina = 1f; Spirit = .5f; Exhausted = Praying = false; }
 
     bool built, vr, engaged, wasDetected, wasSus, wasCaught, searching;
     StealthLevel level;
     Image hurtImg; float hurt;
+    Image border; float borderFlash; bool wasSusBorder, wasDetBorder; Sprite glowSprite;
+    readonly List<RectTransform> waves = new List<RectTransform>(); readonly List<float> heat = new List<float>();
+    GameObject safety; Image safetyGlow, safetyIcon; float poseTime, fistsTime, glow, shine = -1f, enterTime; bool entered; float skipTime; UnityEngine.InputSystem.InputAction skipIn; MonoBehaviour player; System.Reflection.MethodInfo handFn;
     CanvasGroup ammoGroup; Image ammoIcon, ammoBar; TextMeshProUGUI ammoText; Sprite arrowIcon, bombIcon; int lastAmmo = -1; float ammoPop;
     Image reticle, hitX; float hitFlash; bool hitKill;
     readonly Dictionary<string, Image> aims = new Dictionary<string, Image>();
     /// Flashes the hit marker on the reticle (red X when something breaks).
     public static void HitMarker(bool kill = false) { var h = Instance; if (h) { h.hitFlash = 1f; h.hitKill = kill; } }
-    Image hpFill, stFill; float hpShown = 1f, stShown = 1f; const float BarW = 220f;
+    public Color spiritColor = new Color(.55f, .82f, 1f);
+    Image hpFill, stFill, spFill; float hpShown = 1f, stShown = 1f, spShown = .5f, prayGlow; const float BarW = 220f;
     float seek, fade, alpha, pop, yaw, range, golemScan, hintUntil;
     Vector3 seenFrom;                                   // eyes of the golem that spotted you (for the photo)
     RawImage photo; Image photoFrame;
     int lastWanted;
     Transform cam;
-    RectTransform canvasRT, world, northRT;
+    RectTransform canvasRT, world, northRT; Image searchArea;
     TextMeshProUGUI hint, objMain, objExtra, disc, shardCount;
     GameObject alertRow;
     Image[] shardPips, alertPips;
@@ -104,7 +119,7 @@ public class ShardlightHUD : MonoBehaviour
     {
         var h = Instance; if (!h) return;
         var o = h.Find(id);
-        if (o == null) { h.objectives.Add(new Objective { id = id, text = text, optional = optional }); h.Play(h.objectiveClip, 0); }
+        if (o == null) { h.objectives.Add(new Objective { id = id, text = text, optional = optional }); h.Play(h.objectiveClip, 0); Narrator.Say("New objective: " + text); }
         else { o.text = text; o.done = false; }
         h.RefreshObjectives();
     }
@@ -115,7 +130,7 @@ public class ShardlightHUD : MonoBehaviour
     }
     public static void SetObjectiveText(string id, string text) => AddObjective(id, text);
     public static void RemoveObjective(string id) { var h = Instance; if (h) { h.objectives.RemoveAll(o => o.id == id); h.RefreshObjectives(); } }
-    public static void ShowHint(string text, float seconds = 5f) { var h = Instance; if (!h || !h.built) return; h.hint.text = h.Markup(text); h.hintUntil = Time.time + seconds; }
+    public static void ShowHint(string text, float seconds = 5f) { var h = Instance; if (!h || !h.built) return; h.hint.text = h.Markup(text); h.hintUntil = Time.time + seconds; Narrator.Say(text); }
     public static void ShowMessage(string text, float seconds = 3f) => ShowHint(text, seconds);
     public static bool HasShard(string name) => shards.Contains(name);
     /// New game: forget collected shards.
@@ -141,6 +156,21 @@ public class ShardlightHUD : MonoBehaviour
     }
     public static bool IsPlayer(Component c) { for (var t = c.transform; t; t = t.parent) if (t.CompareTag("Player")) return true; return false; }
 
+    // Every gameplay scene gets a HUD (and so the safety check), even if nobody placed one.
+    // Skipped in the main menu scene. A HUD you placed yourself is used as-is.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void AutoAdd()
+    {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnScene;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnScene;
+        OnScene(default, default);
+    }
+    static void OnScene(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (FindFirstObjectByType<ShardlightHUD>() || (ShardlightMenus.Instance && ShardlightMenus.Instance.isMainMenu)) return;
+        new GameObject("ShardlightHUD (auto)").AddComponent<ShardlightHUD>().objectives.Clear();   // no placeholder objective in scenes you didn't set up
+    }
+
     // ---------------------------------------------------------------- setup
     void Awake() { if (Instance && Instance != this) { enabled = false; return; } Instance = this; audioSrc = gameObject.AddComponent<AudioSource>(); range = radarRange; }
     void OnDestroy() { if (Instance == this) Instance = null; }
@@ -163,7 +193,7 @@ public class ShardlightHUD : MonoBehaviour
         canvasRT = (RectTransform)go.transform;
         var canvas = go.GetComponent<Canvas>();
         if (vr) { overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f); }   // VR: HUD never clips into walls
-        if (vr) { canvas.renderMode = RenderMode.WorldSpace; canvasRT.sizeDelta = new Vector2(1600, 900); canvasRT.localScale = Vector3.one * vrScale; }
+        if (vr) { canvas.renderMode = RenderMode.WorldSpace; canvasRT.sizeDelta = new Vector2(1600, 900); canvasRT.localScale = Vector3.one * (2f * vrHudDistance * Mathf.Tan(vrHudWidth * .5f * Mathf.Deg2Rad) / 1600f); }   // sized by angle, so it fills your view the same at any distance
         else
         {
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -174,14 +204,19 @@ public class ShardlightHUD : MonoBehaviour
         // whole screen: red shade when you take damage (drawn first, so everything else sits on top)
         var hr = Rect("Hurt", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); hr.anchorMax = Vector2.one;
         hurtImg = Img(hr, Sdf(128, p => .2f - .6f * p.magnitude / 64f, 0), Color.clear);   // light tint in the middle, stronger at the edges
+        // screen border that flashes when you're being noticed (9-sliced so it stays a thin edge at any screen size)
+        var bd = Rect("Alert Border", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); bd.anchorMax = Vector2.one;
+        border = Img(bd, Sdf(64, p => (32f - Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y))) / 22f - .5f, 24), Color.clear); border.type = Image.Type.Sliced;
+        glowSprite = SoftGlow();
 
         // top left: health (heart) + stamina (bolt) bars
-        var vt = Rect("Vitals", canvasRT, new Vector2(0, 1), new Vector2(m, -m), new Vector2(BarW + 70f, 78f)); vt.localScale = Vector3.one * k;
+        var vt = Rect("Vitals", canvasRT, new Vector2(0, 1), new Vector2(m, -m), new Vector2(BarW + 70f, 110f)); vt.localScale = Vector3.one * k;
         var vbg = Img(vt, rounded, panel); vbg.type = Image.Type.Sliced;
-        hpFill = Bar(vt, heart, healthColor, 0); stFill = Bar(vt, bolt, staminaColor, 1);
+        var flame = Sdf(64, p => Mathf.Min((p - new Vector2(0, -8)).magnitude - 14f, Poly(p, new[] { new Vector2(-12.5f, -2), new Vector2(2, 28), new Vector2(12.5f, -2) })), 0);   // spirit flame
+        hpFill = Bar(vt, heart, healthColor, 0); stFill = Bar(vt, bolt, staminaColor, 1); spFill = Bar(vt, flame, spiritColor, 2);
 
         // right under it: hint + shards + alert
-        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 88f * k), new Vector2(400, 10));
+        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 120f * k), new Vector2(400, 10));
         var bg = Img(tl, rounded, panel); bg.type = Image.Type.Sliced;
         var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(20, 18, 14, 14); v.spacing = 8; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
         tl.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -223,6 +258,7 @@ public class ShardlightHUD : MonoBehaviour
         var disk = Rect("Disk", frame, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * radarSize); disk.pivot = new Vector2(.5f, .5f);
         Img(disk, circle, panel); disk.gameObject.AddComponent<Mask>();
         world = Rect("World", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+        searchArea = Img(Rect("Search Area", world, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero), circle, Color.clear);   // shared red area enemies sweep after losing you
         var you = Cone(disk, 32f, 30f); you.color = new Color(gold.r, gold.g, gold.b, .45f);
         Img(Rect("You", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 10), circle, gold).rectTransform.pivot = new Vector2(.5f, .5f);
         rim = Img(frame, ring, gold);
@@ -244,9 +280,14 @@ public class ShardlightHUD : MonoBehaviour
             hitX = Img(Rect("Hit marker", reticle.transform, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 36f), Sdf(64, p => Seg(new Vector2(Mathf.Abs(p.x), Mathf.Abs(p.y)), new Vector2(9, 9), new Vector2(19, 19)) - 2.5f, 0), Color.clear);
         }
 
+        if (safetyCheck) BuildSafety();   // every time a level loads
+        if (vr)   // curve the visor: corner panels turn in to face your eyes, like a helmet display
+            foreach (RectTransform c in canvasRT)
+                if (c.anchorMin == c.anchorMax)
+                    c.localRotation = Quaternion.Euler((c.anchorMin.y - .5f) * -24f, (c.anchorMin.x - .5f) * 44f, 0f);
         built = true;
         if (showSnapshot) PlayerSnapshot.Get();            // start tracking your movement now, so the photo catches you mid-action
-        RefreshShards(); RefreshObjectives(); ShowHint(startHint, 8f);
+        RefreshShards(); RefreshObjectives(); ShowHint(startHint + (vr ? "\nControls: open the menu (left menu button) > {Controls}." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
     }
 
     // ---------------------------------------------------------------- per frame
@@ -254,6 +295,7 @@ public class ShardlightHUD : MonoBehaviour
     {
         if (!built) return;
         if (!cam && Camera.main) cam = Camera.main.transform;
+        if (safety) Safety();
         if ((golemScan -= Time.deltaTime) <= 0f) { golemScan = 1f; golems = FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None); pickups = FindObjectsByType<ShardPickup>(FindObjectsSortMode.None); }
         Watch();
         hint.gameObject.SetActive(Time.time < hintUntil);
@@ -261,8 +303,12 @@ public class ShardlightHUD : MonoBehaviour
         alertRow.SetActive(w > 0);
         for (int i = 0; i < alertPips.Length; i++) alertPips[i].color = i < w ? detected : new Color(1, 1, 1, .15f);
         Discovered();
+        Alerts();
         Vitals();
-        hurt = Mathf.MoveTowards(hurt, 0f, Time.deltaTime * 1.8f); hurtImg.color = new Color(.85f, .05f, .05f, .85f * hurt);
+        hurt = Mathf.MoveTowards(hurt, 0f, Time.deltaTime * 1.8f);
+        prayGlow = Mathf.MoveTowards(prayGlow, Praying ? 1f : 0f, Time.unscaledDeltaTime * 1.2f);
+        hurtImg.color = hurt > .01f ? new Color(.85f, .05f, .05f, .85f * hurt)
+                      : new Color(1f, .85f, .45f, prayGlow * (.22f + .06f * Mathf.Sin(Time.unscaledTime * 2f)));   // red when hurt, warm gold while praying
         Ammo();
         if (reticle)
         {
@@ -296,7 +342,7 @@ public class ShardlightHUD : MonoBehaviour
             searching |= g.IsHunting || s == GolemGuardAI.State.Investigate || s == GolemGuardAI.State.Search;
         }
         if (caught && !wasCaught) { Play(caughtClip, 6); ShowHint("The golem lifts you up and carries you out...", 3.5f); }
-        else if (l > level) Play(l == StealthLevel.Detected ? detectedClip : suspiciousClip, l == StealthLevel.Detected ? 4 : 3);
+        else if (l > level) { Play(l == StealthLevel.Detected ? detectedClip : suspiciousClip, l == StealthLevel.Detected ? 4 : 3); Narrator.Say(l == StealthLevel.Detected ? "You've been spotted!" : "A golem is suspicious."); }
         int w = WantedSystem.Level;
         if (w > lastWanted) ShowHint("The ruins are on {alert}. The golems will search for you.", 4f);
         else if (w == 0 && lastWanted > 0) ShowHint("The ruins have settled. You're safe... for now.", 3.5f);
@@ -305,6 +351,65 @@ public class ShardlightHUD : MonoBehaviour
 
     // SEEKING (yellow, pulsing) while suspected; DISCOVERED (red) when spotted; then SEEKING again, fading
     // red -> white -> grey while they search, and gone once they stop. A photo of you sits underneath.
+    // Being noticed: the screen border flashes yellow (one red flash when you're spotted). Each golem that's onto you
+    // shows as red waves rippling at the screen edge in its direction; closer = brighter, bigger and faster.
+    void Alerts()
+    {
+        float dt = Time.deltaTime, t = Time.time, comfort = vr ? .6f : 1f;   // softer in VR
+        bool sus = level == StealthLevel.Suspicious, det = level == StealthLevel.Detected;
+        if ((sus && !wasSusBorder) || (det && !wasDetBorder)) borderFlash = 1f;
+        wasSusBorder = sus; wasDetBorder = det;
+        borderFlash = Mathf.MoveTowards(borderFlash, 0f, dt * 2.5f);
+        var bc = det ? detected : suspicious;
+        bc.a = Mathf.Max(sus ? .22f + .2f * Mathf.Abs(Mathf.Sin(t * 6f)) : 0f, borderFlash) * comfort;
+        border.color = bc;
+
+        // Soft siren glow (no flashing): each golem that's onto you puts a gentle light at the screen edge in its
+        // direction that slowly drifts between red and white. It grows bigger and brighter the closer it is and the
+        // longer it's after you. Smooth fades only, so it's safe for photosensitive players.
+        while (waves.Count < golems.Length)
+        {
+            var holder = Rect("Golem Glow", canvasRT, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
+            for (int k = 0; k < 2; k++) Img(Rect(k == 0 ? "Glow" : "Core", holder, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 128f), glowSprite, Color.clear);
+            waves.Add(holder); heat.Add(0f);
+        }
+        Vector2 half = canvasRT.rect.size * .5f;
+        for (int i = 0; i < waves.Count; i++)
+        {
+            var g = i < golems.Length ? golems[i] : null;
+            var s = g && g.isActiveAndEnabled ? g.CurrentState : GolemGuardAI.State.Patrol;
+            bool chase = s == GolemGuardAI.State.Chase || s == GolemGuardAI.State.Escort;
+            bool aware = g && g.isActiveAndEnabled && (chase || s == GolemGuardAI.State.Suspicious || s == GolemGuardAI.State.Investigate || s == GolemGuardAI.State.Search || g.Suspicion > .15f);
+            heat[i] = Mathf.Clamp01(heat[i] + (chase ? dt / 6f : aware ? dt / 12f : -dt / 2f));   // builds up over time
+            float near = aware && cam ? Mathf.Clamp01(1f - (Vector3.Distance(g.transform.position, cam.position) - 2f) / (g.viewDistance * 1.5f)) : 0f;
+            float strength = Mathf.Sqrt(near) * Mathf.Lerp(.35f, 1f, heat[i]) * (chase ? 1f : .6f) * comfort;
+            waves[i].gameObject.SetActive(strength > .01f);
+            if (strength <= .01f) continue;
+            var local = cam.InverseTransformDirection(g.transform.position - cam.position);
+            float ang = Mathf.Atan2(local.x, local.z);                                  // 0 = ahead (top), 90 = right, 180 = behind (bottom)
+            waves[i].localRotation = Quaternion.Euler(0f, 0f, -ang * Mathf.Rad2Deg);
+            float r = 1f / Mathf.Sqrt(Mathf.Pow(Mathf.Sin(ang) / half.x, 2) + Mathf.Pow(Mathf.Cos(ang) / half.y, 2));   // where that direction meets the screen edge
+            float drift = .5f + .5f * Mathf.Sin(t * Mathf.Lerp(1.2f, 2.4f, heat[i] * near) + i);   // slow red <-> white blend, never a flash
+            var c = Color.Lerp(new Color(1f, .16f, .14f), new Color(1f, .95f, .92f), drift * .7f);
+            float size = Mathf.Lerp(260f, 560f, strength);
+            float sway = Mathf.Sin(t * .9f + i * 2f) * size * .18f;                    // drifts gently side to side along the edge
+            Light(waves[i].GetChild(0), new Vector2(sway, r), new Vector2(size * 1.6f, size), new Color(c.r, c.g, c.b, Mathf.Lerp(.25f, .8f, strength)));
+            Light(waves[i].GetChild(1), new Vector2(sway * 1.4f, r), new Vector2(size * .7f, size * .45f), new Color(1f, Mathf.Lerp(.35f, .9f, drift), Mathf.Lerp(.3f, .85f, drift), strength * .7f));
+        }
+    }
+    static void Light(Transform t, Vector2 pos, Vector2 size, Color c) { var rt = (RectTransform)t; rt.anchoredPosition = pos; rt.sizeDelta = size; t.GetComponent<Image>().color = c; }
+    static Sprite SoftGlow()   // round light with a smooth falloff
+    {
+        var tex = new Texture2D(64, 64) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+        {
+            float d = Mathf.Clamp01(new Vector2(x - 31.5f, y - 31.5f).magnitude / 32f);
+            tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Pow(1f - Mathf.SmoothStep(0f, 1f, d), 1.6f)));
+        }
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, 64, 64), new Vector2(.5f, .5f));
+    }
+
     void Discovered()
     {
         float dt = Time.deltaTime; bool det = level == StealthLevel.Detected;
@@ -356,6 +461,8 @@ public class ShardlightHUD : MonoBehaviour
         hpShown = Mathf.MoveTowards(hpShown, Health, dt * 1.5f); stShown = Mathf.MoveTowards(stShown, Stamina, dt * 3f);
         SetBar(hpFill, hpShown, Health < .25f ? Color.Lerp(healthColor, Color.white, low * .5f) : healthColor);   // pulses when low
         SetBar(stFill, stShown, Exhausted ? Color.Lerp(staminaColor, Color.grey, .6f) : staminaColor);
+        spShown = Mathf.MoveTowards(spShown, Spirit, dt * 1.5f);
+        SetBar(spFill, spShown, Praying ? Color.Lerp(spiritColor, Color.white, low * .4f) : spiritColor);   // shimmers while you pray
     }
     static void SetBar(Image f, float v, Color c) { f.enabled = v > .02f; f.rectTransform.sizeDelta = new Vector2(BarW * v, 12f); f.color = c; }
 
@@ -368,6 +475,107 @@ public class ShardlightHUD : MonoBehaviour
         back.type = fill.type = Image.Type.Sliced; back.pixelsPerUnitMultiplier = fill.pixelsPerUnitMultiplier = 3.4f;
         return fill;
     }
+    // ---------------------------------------------------------------- safety check
+    // Centre panel before play: clear your space. Continue with the battle cry: one fist raised above your head,
+    // the other fist clenched down at your side (held briefly). Fallback: both fists closed for 3 s. Desktop: Enter.
+    void BuildSafety()
+    {
+        var p = Rect("Safety Check", canvasRT, new Vector2(.5f, .5f), Vector2.zero, new Vector2(980f, 690f));
+        safety = p.gameObject;
+        var bg = Img(p, rounded, new Color(panel.r, panel.g, panel.b, .96f)); bg.type = Image.Type.Sliced;
+        Img(Rect("Line", p, new Vector2(.5f, 1f), new Vector2(0f, -6f), new Vector2(900f, 3f)), null, gold);
+        var title = Text(p, "BEFORE YOU BEGIN", 40, gold, FontStyles.Bold); title.alignment = TextAlignmentOptions.Top; title.characterSpacing = 10; Fill(title.rectTransform, 30, 56);
+        var body = Text(p, Markup("Shardlight is played on your feet. You'll {swing}, {reach}, {throw} and {climb} with your arms, so check your surroundings first.\n\n" +
+            "-  Clear at least {2 m x 2 m} (6.5 x 6.5 ft): an arm's length plus a step in every direction.\n" +
+            "-  Move furniture, pets and people out of the way.\n" +
+            "-  Keep your {boundary} on and stop if you get close to it."), 21, textColor);
+        body.alignment = TextAlignmentOptions.TopLeft;
+        var br = body.rectTransform; br.anchorMin = Vector2.zero; br.anchorMax = Vector2.one; br.offsetMin = new Vector2(60f, 350f); br.offsetMax = new Vector2(-60f, -100f);
+        var how = Text(p, Markup(vr ? "Ready? Give the battle cry: raise one {fist} high above your head and clench the other {fist} down at your side.\n<size=75%><alpha=#BB>Controllers: squeeze both {grips} while you do it, or hold {A} to continue.</size>"
+                                    : "Ready? Press {Enter} to begin."), 22, textColor, FontStyles.Bold);
+        how.alignment = TextAlignmentOptions.Center;
+        var hr = how.rectTransform; hr.anchorMin = Vector2.zero; hr.anchorMax = new Vector2(1f, 0f); hr.offsetMin = new Vector2(60f, 256f); hr.offsetMax = new Vector2(-60f, 346f);
+        // bottom middle: the warrior, with a glow behind him that answers your raised arm
+        safetyGlow = Img(Rect("Glow", p, new Vector2(.5f, 0f), new Vector2(0f, 0f), Vector2.one * 300f), Sdf(128, q => q.magnitude / 44f - .5f, 0), Color.clear);
+        var icon = Soldier();
+        if (icon) { safetyIcon = Img(Rect("Battle Cry", p, new Vector2(.5f, 0f), new Vector2(0f, 26f), Vector2.one * 230f), icon, new Color(.8f, .8f, .8f)); safetyIcon.preserveAspect = true; }
+        foreach (var g in new Graphic[] { safetyGlow, safetyIcon }) if (g) { g.rectTransform.pivot = new Vector2(.5f, .5f); g.rectTransform.anchoredPosition = new Vector2(0f, 141f); }   // scale from the centre
+        Time.timeScale = 0f;
+        Narrator.Say("Before you begin. " + body.text + " " + how.text);   // read the safety check aloud
+    }
+
+    // Raising either arm makes the warrior glow; holding the full pose fills it up, then he flashes and play resumes.
+    void Safety()
+    {
+        if (!ShardlightMenus.IsOpen) Time.timeScale = 0f;   // world waits
+        float dt = Time.unscaledDeltaTime, progress, raised = 0f;
+        if (shine >= 0f)   // the finishing flash
+        {
+            shine += dt / .7f;
+            float f = 1f - shine;
+            safetyGlow.color = new Color(1f, .93f, .7f, Mathf.Clamp01(f * 1.2f));
+            safetyGlow.rectTransform.localScale = Vector3.one * (1f + .8f * shine);
+            if (safetyIcon) { safetyIcon.color = Color.Lerp(Color.white, new Color(1f, .95f, .8f), f); safetyIcon.rectTransform.localScale = Vector3.one * (1f + .12f * Mathf.Sin(Mathf.Clamp01(shine) * Mathf.PI)); }
+            if (shine < 1f) return;
+            Destroy(safety); safety = null; skipIn?.Dispose(); skipIn = null;
+            if (!ShardlightMenus.IsOpen) Time.timeScale = 1f;
+            ShowHint(startHint + (vr ? "\nControls: open the menu (left menu button) > {Controls}." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
+            return;
+        }
+        if (!vr)   // desktop: Enter makes the warrior glow up, then shine
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) entered = true;
+            progress = entered ? (enterTime += dt) / .6f : 0f;
+        }
+        else
+        {
+            bool fl = false, fr = false; Vector3 l = default, r = default;
+            bool hl = PlayerHand(true, out l, out fl), hrd = PlayerHand(false, out r, out fr);
+            float head = cam ? cam.position.y : 0f;
+            bool lUp = hl && fl && l.y > head + .05f, lDown = hl && fl && l.y < head - .45f;
+            bool rUp = hrd && fr && r.y > head + .05f, rDown = hrd && fr && r.y < head - .45f;
+            if ((hl && l.y > head) || (hrd && r.y > head)) raised = .45f;   // either arm up: he starts to glow
+            poseTime = (lUp && rDown) || (rUp && lDown) ? poseTime + dt : Mathf.Max(0f, poseTime - dt * 2f);
+            fistsTime = fl && fr ? fistsTime + dt : 0f;
+            // always-available way through (hands not tracked, or an older player script): hold A for 1.5 s
+            if (skipIn == null) { skipIn = new UnityEngine.InputSystem.InputAction("Safety OK", UnityEngine.InputSystem.InputActionType.Button, "<XRController>{RightHand}/primaryButton"); skipIn.Enable(); }
+            skipTime = skipIn.IsPressed() ? skipTime + dt : 0f;
+            progress = Mathf.Max(Mathf.Max(poseTime / Mathf.Max(.1f, poseHold), fistsTime / 3f), skipTime / 1.5f);
+        }
+        float target = progress > 0f ? .45f + .55f * Mathf.Clamp01(progress) : raised;
+        glow = Mathf.MoveTowards(glow, target, dt * 3f);
+        float pulse = 1f + .05f * Mathf.Sin(Time.unscaledTime * 6f) * glow;
+        safetyGlow.color = new Color(gold.r, gold.g, gold.b, glow * .9f);
+        safetyGlow.rectTransform.localScale = Vector3.one * (.8f + .35f * glow) * pulse;
+        if (safetyIcon) safetyIcon.color = Color.Lerp(new Color(.8f, .8f, .8f), Color.white, glow);
+        if (progress < 1f) return;
+        shine = 0f; Play(null, 2);   // shine, then back to the game
+    }
+
+    // Reads a hand from the player script by name, so the HUD still compiles if that script is an older copy.
+    bool PlayerHand(bool left, out Vector3 pos, out bool fist)
+    {
+        pos = default; fist = false;
+        if (!player)
+            foreach (var b in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+                if (b.GetType().Name == "DesktopForestPlayer") { player = b; handFn = b.GetType().GetMethod("Hand"); break; }
+        if (!player || handFn == null) return false;
+        var args = new object[] { left, null, null };
+        bool ok = (bool)handFn.Invoke(player, args);
+        pos = (Vector3)args[1]; fist = (bool)args[2];
+        return ok;
+    }
+
+    // Battle-cry warrior icon: Assets/Resources/BattleCry.png (any import settings). Missing = no icon.
+    Sprite Soldier()
+    {
+        var t = safetyImage ? safetyImage : Resources.Load<Texture2D>("BattleCry");
+        if (!t) foreach (var r in Resources.LoadAll<Texture2D>("")) if (r.name.ToLower().Contains("battle")) { t = r; break; }   // e.g. "BattleCry (1)" from a download
+        if (!t) { Debug.LogWarning("[HUD] Safety image not found. Drag BattleCry.png into 'Safety Image' on the HUD, or put it in a folder named Resources.", this); return null; }
+        return Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(.5f, .5f));
+    }
+
     static float Seg(Vector2 p, Vector2 a, Vector2 b) { Vector2 e = b - a, w = p - a; return (w - e * Mathf.Clamp01(Vector2.Dot(w, e) / e.sqrMagnitude)).magnitude; }
     // signed distance to a polygon (for the lightning bolt icon)
     static float Poly(Vector2 p, Vector2[] v)
@@ -393,7 +601,7 @@ public class ShardlightHUD : MonoBehaviour
 
     void Radar()
     {
-        bool alarmed = level == StealthLevel.Detected || engaged;
+        bool alarmed = level == StealthLevel.Detected || engaged || WantedSystem.SearchActive;
         range = Mathf.Lerp(range, alarmed ? radarRangeDiscovered : radarRange, 1f - Mathf.Exp(-2.5f * Time.deltaTime));   // map zooms out, markers keep size
         rim.color = Color.Lerp(gold, detected, Mathf.InverseLerp(radarRange, radarRangeDiscovered, range));
         float r = radarSize * .5f, ppm = (r - 4f) / range, edge = r - 10f, y = cam.eulerAngles.y;
@@ -406,6 +614,15 @@ public class ShardlightHUD : MonoBehaviour
             cone = Cone(world, 50f, 50f),
             dot = Img(Rect("Golem", world, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 12), circle, Color.white),
         });
+        bool sweep = WantedSystem.SearchActive;
+        searchArea.gameObject.SetActive(sweep);
+        if (sweep)
+        {
+            float f = .5f + .5f * Mathf.Sin(Time.time * 2.5f);
+            searchArea.rectTransform.anchoredPosition = Map(WantedSystem.SearchCenter, ppm);
+            searchArea.rectTransform.sizeDelta = Vector2.one * WantedSystem.SearchRadius * ppm * 2f;
+            searchArea.color = new Color(detected.r, detected.g, detected.b, .2f + .15f * f);
+        }
         used.Clear();
         for (int i = 0; i < blips.Count; i++)
         {
@@ -418,9 +635,10 @@ public class ShardlightHUD : MonoBehaviour
             bool hunt = g.IsHunting || s == GolemGuardAI.State.Investigate || s == GolemGuardAI.State.Search;
             Color col = chase ? detected : hunt || s == GolemGuardAI.State.Suspicious ? suspicious : calm;
 
-            // search zone: red around you in a chase, yellow around your last known spot while searching
+            // red around you in a chase; yellow where a golem is just checking out a noise or glimpse
+            // (after a chase, the shared red search area above takes over)
             Vector3 zc = chase ? cam.position : g.LastKnownPosition;
-            bool zone = (chase || hunt) && !used.Exists(u => (u - zc).sqrMagnitude < 9f);
+            bool zone = (chase || (hunt && !sweep)) && !used.Exists(u => (u - zc).sqrMagnitude < 9f);
             b.zone.gameObject.SetActive(zone);
             if (zone)
             {
@@ -435,7 +653,7 @@ public class ShardlightHUD : MonoBehaviour
             if (far) p = p.normalized * edge;
             b.cone.gameObject.SetActive(!far);
             b.cone.rectTransform.anchoredPosition = b.dot.rectTransform.anchoredPosition = p;
-            b.cone.Set(g.viewAngle, g.viewDistance * ppm);
+            b.cone.Set(g.viewAngle, g.viewDistance * ShardlightSky.Visibility * ppm);   // cones shrink at night and in fog
             b.cone.rectTransform.localRotation = Quaternion.Euler(0, 0, -g.transform.eulerAngles.y);
             b.cone.color = new Color(col.r, col.g, col.b, chase ? .4f : .25f);
             b.dot.color = far ? col * .7f : col;
@@ -453,14 +671,14 @@ public class ShardlightHUD : MonoBehaviour
         }
     }
 
-    // VR: HUD floats in front, level with the horizon, and only turns once you look away past the deadzone
+    // VR: the HUD is a visor that stays with your head (turns and tilts with you, never rolls), with a slight
+    // smooth lag so it feels attached to you rather than glued to the lens.
     void LateUpdate()
     {
         if (!built || !vr || !cam) return;
-        float diff = Mathf.DeltaAngle(yaw, cam.eulerAngles.y);
-        if (Mathf.Abs(diff) > vrDeadzone || Time.frameCount < 5) yaw = Mathf.LerpAngle(yaw, cam.eulerAngles.y, Time.frameCount < 5 ? 1f : Time.deltaTime * 4f);
-        var rot = Quaternion.Euler(0, yaw, 0);
-        canvasRT.SetPositionAndRotation(cam.position + rot * Vector3.forward * vrDistance, rot);
+        var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
+        hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
+        canvasRT.SetPositionAndRotation(cam.position + hudRot * Vector3.forward * vrHudDistance, hudRot);
     }
 
     // ---------------------------------------------------------------- helpers

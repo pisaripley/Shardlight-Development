@@ -19,9 +19,12 @@ public class GolemGuardAI : MonoBehaviour
     public Animator animator;
     [Tooltip("XR move/turn providers to switch off while you're being carried out.")] public Behaviour[] disableWhileCaught;
     [Header("Senses")]
-    public float viewDistance = 13f;
+    public float viewDistance = 18f;
     [Range(10, 180)] public float viewAngle = 60f;
     public float hearingRadius = 7f, eyeHeight = 3f;
+    [Tooltip("After a chase, the area (metres) all enemies sweep around where they lost you.")] public float searchAreaRadius = 12f;
+    [Tooltip("How much walls shrink hearing range (0.4 = you can be heard through a wall only up close).")]
+    [Range(0, 1)] public float wallMuffle = .4f;
     public LayerMask sightBlockers = ~0;
     [Header("Behaviour")]
     public float patrolSpeed = 2.5f, investigateSpeed = 1.5f, chaseSpeed = 6f, grabRange = 2.5f, breachRadius = 4f;
@@ -44,7 +47,9 @@ public class GolemGuardAI : MonoBehaviour
     public Vector3 LastKnownPosition => lastKnown;
 
     NavMeshAgent agent; AudioSource voice; CanvasGroup fader;
-    State state; bool hunting, atHome, breached;
+    State state; bool hunting, atHome, breached, sweeping;
+    float alertUntil;   // sharper senses for a while after a noise or being hit
+    bool Alert => Time.time < alertUntil;
     float suspicion, lost, timer, duration, sample;
     Vector3 lastKnown, lastPos, vel, homePos, catchPos, lookPos;
     Quaternion homeRot;
@@ -59,7 +64,9 @@ public class GolemGuardAI : MonoBehaviour
     void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
-        if (!animator) animator = GetComponent<Animator>();
+        if (!animator) animator = GetComponentInChildren<Animator>();   // the model (and its Animator) is often a child of the AI object
+        if (!animator || !animator.runtimeAnimatorController) Debug.LogWarning("[Golem] No Animator Controller found on " + name + ", so it will glide. Select it and run Tools > Golem > Build Golem Controller.", this);
+        else if (System.Array.FindIndex(animator.parameters, x => x.name == "Speed") < 0) Debug.LogWarning("[Golem] " + name + "'s Animator has no 'Speed' parameter, so walk/run won't play. Rebuild with Tools > Golem > Build Golem Controller.", this);
         if (animator) animator.applyRootMotion = false;
         if (!player) { var p = GameObject.FindWithTag("Player"); if (p) player = p.transform; }
         if (!playerHead && player && Camera.main && Camera.main.transform.IsChildOf(player)) playerHead = Camera.main.transform;
@@ -84,10 +91,12 @@ public class GolemGuardAI : MonoBehaviour
         vel = Vector3.Lerp(vel, (pp - lastPos) / Mathf.Max(Time.deltaTime, 1e-4f), .2f); lastPos = pp;
         if ((sample += Time.deltaTime) >= 1f) { sample = 0f; route[routeHead] = pp; routeHead = (routeHead + 1) % route.Length; routeN = Mathf.Min(routeN + 1, route.Length); }
         float dist = Vector3.Distance(transform.position, pp);
-        bool seen = CanSee(), heard = dist <= hearingRadius * Mathf.Clamp(new Vector2(vel.x, vel.z).magnitude / 2.5f, 0f, 1.5f);   // creeping is quiet
+        float hear = hearingRadius * Mathf.Clamp(new Vector2(vel.x, vel.z).magnitude / 2.5f, 0f, 1.5f);   // creeping is quiet
+        if (dist <= hear && Blocked(transform.position + Vector3.up * 1.5f, pp + Vector3.up * 1f)) hear *= wallMuffle;   // walls muffle footsteps
+        bool seen = CanSee(), heard = dist <= hear;
         if (seen || heard)
         {
-            suspicion += suspicionRate * WantedSystem.SuspicionMultiplier * (seen ? 1f : .5f) * Mathf.Lerp(2.5f, .6f, dist / viewDistance) * Time.deltaTime;
+            suspicion += suspicionRate * WantedSystem.SuspicionMultiplier * (Alert ? 2f : 1f) * Mathf.Lerp(1f, .6f, ShardlightHUD.Spirit) * (seen ? 1f : .5f) * Mathf.Lerp(2.5f, .6f, dist / viewDistance) * Time.deltaTime;
             if (seen) WantedSystem.ReportSeen();
             lastKnown = pp; lost = 0f;
         }
@@ -95,7 +104,7 @@ public class GolemGuardAI : MonoBehaviour
         suspicion = Mathf.Clamp01(suspicion);
 
         // transitions
-        if (state == State.Chase) { if (lost > giveUpTime) { suspicion = investigateAt; Enter(State.Search); } }
+        if (state == State.Chase) { if (lost > giveUpTime) { suspicion = investigateAt; WantedSystem.SetSearch(lastKnown, searchAreaRadius); sweeping = true; Enter(State.Search); } }   // lost you: sweep the area
         else if (suspicion >= 1f) Enter(State.Chase);
         else if (suspicion >= investigateAt && state != State.Investigate && state != State.Search) Enter(State.Investigate);
         else if (suspicion >= suspiciousAt && (state == State.Patrol || state == State.LookAround || state == State.ReturnHome)) Enter(State.Suspicious);
@@ -108,11 +117,19 @@ public class GolemGuardAI : MonoBehaviour
             case State.LookAround: if (timer >= duration) Enter(State.Patrol); break;
             case State.Suspicious: Face(lastKnown); if (timer >= peekTime) Enter(suspicion >= suspiciousAt ? State.Investigate : State.Patrol); break;
             case State.Investigate: if (seen || heard) Go(lastKnown); if (Arrived()) Enter(State.Search); break;
-            case State.Search: if (timer >= searchTime) Enter(State.Patrol); break;
+            case State.Search:
+                if (sweeping)   // walk point to point inside the shared search area
+                {
+                    WantedSystem.KeepSearching();
+                    if (Arrived()) Go(SearchPoint());
+                    if (timer >= searchTime * 4f) { sweeping = false; Enter(State.Patrol); }
+                }
+                else if (timer >= searchTime) Enter(State.Patrol);
+                break;
             case State.Chase:
                 Vector3 guess = pp + vel * Mathf.Clamp(dist / chaseSpeed, 0f, 1.5f);   // cut you off
                 Go(seen || heard ? (NavMesh.SamplePosition(guess, out NavMeshHit h, 3f, NavMesh.AllAreas) ? h.position : pp) : lastKnown);
-                if (dist <= grabRange) StartCoroutine(Escort());
+                if (dist <= grabRange && Time.time >= noGrabUntil) StartCoroutine(Escort());
                 break;
             case State.ReturnHome:
                 if (!atHome && Arrived()) { atHome = true; Stop(); }
@@ -143,7 +160,7 @@ public class GolemGuardAI : MonoBehaviour
             case State.LookAround: Stop(); duration = lookAroundTime * (1f + (target >= 0 ? weights[target] : 0f)); Trigger("LookAround"); break;   // lingers at hotspots
             case State.Suspicious: Stop(); if (noticeClip) voice.PlayOneShot(noticeClip); break;
             case State.Investigate: agent.speed = investigateSpeed; Go(lastKnown); break;
-            case State.Search: Stop(); Trigger("LookAround"); if (searchClip) voice.PlayOneShot(searchClip); break;
+            case State.Search: if (sweeping) { agent.speed = investigateSpeed * 1.4f; Go(SearchPoint()); } else { Stop(); Trigger("LookAround"); } if (searchClip) voice.PlayOneShot(searchClip); break;
             case State.Chase: agent.speed = chaseSpeed; if (alarmClip) voice.PlayOneShot(alarmClip); break;
             case State.Escort: Stop(); break;
             case State.ReturnHome: atHome = false; agent.speed = patrolSpeed; Go(homePos); break;
@@ -171,6 +188,36 @@ public class GolemGuardAI : MonoBehaviour
         else Enter(returnHomeAfterCatch ? State.ReturnHome : State.Patrol);
     }
 
+    /// Shot or struck by the player: knows exactly where you are and comes for you.
+    public void Alarm()
+    {
+        if (!player || state == State.Escort) return;
+        lastKnown = PlayerPos; lost = 0f; suspicion = 1f; alertUntil = Time.time + 12f; sweeping = false;
+        WantedSystem.ReportSeen();
+        if (state != State.Chase) Enter(State.Chase);
+    }
+    /// Heard something you threw or shot land nearby: turns to look your way, and notices you much faster for a while.
+    public void HearNoise(Vector3 from)
+    {
+        if (!player || state == State.Escort || state == State.Chase) return;
+        lastKnown = from; alertUntil = Time.time + 10f;
+        suspicion = Mathf.Max(suspicion, suspiciousAt + .05f);
+        if (state != State.Investigate) Enter(State.Suspicious);   // stops and faces where it came from
+    }
+    Vector3 SearchPoint()
+    {
+        Vector3 c = WantedSystem.SearchCenter;
+        for (int i = 0; i < 6; i++)
+        {
+            Vector3 p = c + Quaternion.Euler(0f, Random.value * 360f, 0f) * Vector3.forward * Random.Range(1f, WantedSystem.SearchRadius);
+            if (NavMesh.SamplePosition(p, out NavMeshHit h, 3f, NavMesh.AllAreas)) return h.position;
+        }
+        return c;
+    }
+
+    float noGrabUntil;
+    /// Called when the golem is hit: it can't pick you up and throw you out for this many seconds.
+    public void BlockGrab(float seconds) => noGrabUntil = Time.time + seconds;
     public void ReturnHome() { if (state == State.Escort) return; hunting = false; suspicion = 0f; Enter(State.ReturnHome); }
     public void ResetToHome()
     {
@@ -209,13 +256,21 @@ public class GolemGuardAI : MonoBehaviour
         fader.alpha = to;
     }
 
+    // needs a clear line to BOTH your head and your chest, so a wall that hides your body hides you
     bool CanSee()
     {
         Vector3 eye = transform.position + Vector3.up * eyeHeight, to = PlayerEyes - eye;
-        if (to.magnitude > viewDistance || Vector3.Angle(transform.forward, Vector3.ProjectOnPlane(to, Vector3.up)) > viewAngle) return false;
-        foreach (var h in Physics.RaycastAll(eye, to.normalized, to.magnitude, sightBlockers, QueryTriggerInteraction.Ignore))
-            if (!h.transform.IsChildOf(transform) && !h.transform.IsChildOf(player)) return false;
-        return true;
+        float range = viewDistance * ShardlightSky.Visibility * (Alert ? 1.4f : 1f),   // night, fog and rain hide you
+               cone = Mathf.Min(180f, viewAngle + (Alert ? 30f : 0f));   // alert = sees further and wider
+        if (to.magnitude > range || Vector3.Angle(transform.forward, Vector3.ProjectOnPlane(to, Vector3.up)) > cone) return false;
+        return !Blocked(eye, PlayerEyes) && !Blocked(eye, PlayerPos + Vector3.up * 1f);
+    }
+
+    bool Blocked(Vector3 from, Vector3 to)
+    {
+        foreach (var h in Physics.RaycastAll(from, (to - from).normalized, Vector3.Distance(from, to), sightBlockers, QueryTriggerInteraction.Ignore))
+            if (!h.transform.IsChildOf(transform) && !h.transform.IsChildOf(player)) return true;
+        return false;
     }
 
     // ---- learning: guard points near the routes you use get more weight; patrol picks them more often

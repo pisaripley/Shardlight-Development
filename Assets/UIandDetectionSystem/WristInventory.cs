@@ -155,7 +155,7 @@ public sealed class WristInventory : MonoBehaviour
             Hide();
             return;
         }
-        if (!vr && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame) { if (held) PutAway(); else TakeOut(); }
+        if (!vr && ShardlightKeys.Down("Hold item")) { if (held) PutAway(); else TakeOut(); }
         if (!vr && held && heldId != Inventory.SelectedItem?.id) TakeOut();   // scrolled to another item: swap it
         bool locked = Cursor.lockState == CursorLockMode.Locked;               // (the click that locks the cursor isn't a use)
         if (!vr && locked && wasLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) Use();
@@ -170,7 +170,12 @@ public sealed class WristInventory : MonoBehaviour
         ShardlightHUD.AmmoCount = ammo == "bow" ? arrows : bombs;
         ShardlightHUD.AmmoMax = ammo == "bow" ? maxArrows : maxBombs;
         ShardlightHUD.AmmoRefill = ammo == "bomb" && bombs < maxBombs ? bombTimer / bombRecharge : -1f;
-        if (vr) UpdateWrist();
+        if (vr)   // switches by itself: hands tracked = watch + gestures, otherwise = controller buttons
+        {
+            bool pad = !TryLeft(out _, out _, out _) && Controller(false);
+            if (pad != padMode) { padMode = pad; padOpen = false; Hide(); RestoreWatchLayout(); SetTurning(true); }
+            if (padMode) UpdatePad(); else UpdateWrist();
+        }
         else
         {
             if (desktopOpen && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -276,6 +281,85 @@ public sealed class WristInventory : MonoBehaviour
         if (drawRig) Destroy(drawRig.gameObject);
         if (bowString) bowString.gameObject.SetActive(true);
         drawing = false; draw = 0f;
+    }
+
+    // ---------------------------------------------------------------- controllers (no hand tracking)
+    // Y opens/closes the inventory (floats in front of you), right stick left/right chooses, A takes the item out
+    // into your right hand (or puts it away). Right trigger uses it: shoot the bow, throw a bomb, drink a potion.
+    // Swords and torches you just swing. Turning is paused while the inventory is open (the stick is choosing).
+    bool padMode, padOpen, stickHeld, padHinted; GameObject rightCtrl; readonly List<Behaviour> turners = new List<Behaviour>();
+    InputAction invBtn, takeBtn, useBtn, chooseStick;
+    bool Controller(bool left)
+    {
+        var m = origin ? origin.GetComponentInChildren<UnityEngine.XR.Interaction.Toolkit.Inputs.XRInputModalityManager>(true) : null;
+        var c = m ? (left ? m.leftController : m.rightController) : null;
+        if (!left) rightCtrl = c;
+        return c && c.activeInHierarchy;
+    }
+    void UpdatePad()
+    {
+        if (invBtn == null || invBtn.bindings[0].path != ShardlightKeys.VRPath("Inventory") || takeBtn.bindings[0].path != ShardlightKeys.VRPath("Take out"))   // buttons can be changed in Controls > Customize
+        {
+            invBtn?.Dispose(); takeBtn?.Dispose(); useBtn?.Dispose(); chooseStick?.Dispose();
+            invBtn = new InputAction("Inventory", InputActionType.Button, ShardlightKeys.VRPath("Inventory")); invBtn.Enable();
+            takeBtn = new InputAction("Take out", InputActionType.Button, ShardlightKeys.VRPath("Take out")); takeBtn.Enable();
+            useBtn = new InputAction("Use (trigger)", InputActionType.Button, "<XRController>{RightHand}/triggerPressed"); useBtn.AddBinding("<XRController>{RightHand}/{TriggerButton}"); useBtn.Enable();
+            chooseStick = new InputAction("Choose", InputActionType.PassThrough, "<XRController>{RightHand}/{Primary2DAxis}"); chooseStick.AddBinding("<XRController>{RightHand}/thumbstick"); chooseStick.Enable();
+        }
+        if (invBtn.WasPressedThisFrame())
+        {
+            padOpen = !padOpen; SetTurning(!padOpen); ShardlightHUD.PlayChime(7);
+            if (padOpen && !padHinted) { padHinted = true; ShardlightHUD.ShowHint("Right stick to choose, {A} to take it out, {right trigger} to use it.", 4f); }
+        }
+        if (!padOpen)
+        {
+            if (root.gameObject.activeSelf) Hide();
+            if (held && useBtn.WasPressedThisFrame()) PadUse();
+            return;
+        }
+        // panel floats low in front of you
+        Vector3 fwd = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+        root.gameObject.SetActive(true); selector.gameObject.SetActive(true);
+        if (watchFace) watchFace.gameObject.SetActive(false);
+        selector.localRotation = Quaternion.identity; selector.localPosition = Vector3.zero;
+        root.position = view.transform.position + fwd * .6f * TrackingScale + Vector3.down * .2f * TrackingScale;
+        root.rotation = Quaternion.LookRotation(root.position - view.transform.position);
+        root.localScale = Vector3.one * (.4f / 660f) * TrackingScale / Mathf.Max(.001f, root.parent ? Mathf.Abs(root.parent.lossyScale.x) : 1f);
+        float x = chooseStick.ReadValue<Vector2>().x;
+        if (Mathf.Abs(x) > .7f && !stickHeld && Inventory.Items.Count > 1) { stickHeld = true; int d = x > 0 ? 1 : -1; Inventory.Cycle(d); BeginSlide(d); }
+        else if (Mathf.Abs(x) < .3f) stickHeld = false;
+        preview = Inventory.SelectedIndex;
+        if (takeBtn.WasPressedThisFrame())
+        {
+            if (held && heldId == Inventory.SelectedItem?.id) PutAway(); else TakeOut();
+            padOpen = false; SetTurning(true);
+        }
+    }
+    void PadUse()
+    {
+        var aim = held.transform.parent ? held.transform.parent : view.transform;
+        if (heldKind == "bow") Shoot(aim.position + aim.forward * .3f, aim.forward);
+        else if (heldKind == "potion") DrinkNow();
+        else if (heldKind == "bomb")
+        {
+            if (bombs <= 0) { Empty(); return; }
+            bombs--;
+            var b = Model(heldId, "bomb"); b.transform.SetPositionAndRotation(held.transform.position, held.transform.rotation);
+            foreach (var c in b.GetComponentsInChildren<Collider>()) IgnorePlayer(c);
+            b.AddComponent<Rigidbody>().linearVelocity = aim.forward * 12f + Vector3.up * 3f;
+            StartCoroutine(Fuse(b));
+        }
+    }
+    void SetTurning(bool on)   // the stick chooses items while the inventory is open, so pause stick turning
+    {
+        if (turners.Count == 0 && origin) foreach (var b in origin.GetComponentsInChildren<Behaviour>(true)) if (b.GetType().Name.Contains("TurnProvider")) turners.Add(b);
+        foreach (var b in turners) if (b) b.enabled = on;
+    }
+    void RestoreWatchLayout()
+    {
+        if (!vr || !selector) return;
+        selector.localRotation = Quaternion.Euler(0, 0, vrInventoryRotation); selector.localPosition = new Vector3(0, 0, -180);
+        if (watchFace) watchFace.gameObject.SetActive(true);
     }
 
     void UpdateWrist()
@@ -471,7 +555,7 @@ public sealed class WristInventory : MonoBehaviour
     }
     void OnEnable() { wheel?.Enable(); }
     void OnDisable() { wheel?.Disable(); desktopOpen = false; Hide(); }
-    void OnDestroy() { PutAway(); wheel?.Dispose(); if (watchOverlay) Destroy(watchOverlay); if (Instance == this) Instance = null; }
+    void OnDestroy() { PutAway(); invBtn?.Dispose(); takeBtn?.Dispose(); useBtn?.Dispose(); chooseStick?.Dispose(); wheel?.Dispose(); if (watchOverlay) Destroy(watchOverlay); if (Instance == this) Instance = null; }
     static int Wrap(int index, int count) => count == 0 ? -1 : (index % count + count) % count;
 
     void Refresh()
@@ -487,7 +571,7 @@ public sealed class WristInventory : MonoBehaviour
         detail.text = vr ? ShardlightHUD.WristSummary : selected != null ? selected.description : "Collect items to add them to your wrist inventory.";
         hint.text = Time.unscaledTime < feedbackUntil ? feedback : count < 2 ?
             (count == 0 ? "COLLECT ITEMS TO FILL YOUR SATCHEL" : "1 ITEM  -  COLLECT MORE TO SCROLL") :
-            vr ? (dragging ? "RELEASE TO SELECT  -  PULL OUT TO TAKE" : "RIGHT PINCH + MOVE TO SCROLL") : "TAB  CLOSE     SCROLL  SELECT     F  HOLD     CLICK  USE";
+            vr ? (padMode ? "RIGHT STICK  CHOOSE     A  TAKE OUT / PUT AWAY     Y  CLOSE" : dragging ? "RELEASE TO SELECT  -  PULL OUT TO TAKE" : "RIGHT PINCH + MOVE TO SCROLL") : "TAB  CLOSE     SCROLL  SELECT     F  HOLD     CLICK  USE";
         if (drawnIndex != preview && !sliding && drawnIndex >= 0 && count > 1)
         {
             int direction = Wrap(preview - drawnIndex, count) == 1 ? 1 : -1;
@@ -596,6 +680,15 @@ public sealed class WristInventory : MonoBehaviour
             foreach (var c in held.GetComponentsInChildren<Collider>()) Destroy(c);
             bowString = held.transform.Find("String");
         }
+        else if (vr && padMode)   // controllers: the item sits in your right hand; swing it for real, trigger uses it
+        {
+            var hand = Controller(false) ? rightCtrl.transform : view.transform;
+            held.transform.SetParent(hand, false);
+            held.transform.localPosition = new Vector3(0f, -.02f, .04f); held.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);   // points where the controller points
+            foreach (var c in held.GetComponentsInChildren<Collider>()) c.isTrigger = false;
+            held.AddComponent<Rigidbody>().isKinematic = true;
+            if (heldKind != "bow" && heldKind != "potion") { var h = held.AddComponent<ItemHit>(); h.damage = DamageOf(heldKind); }
+        }
         else if (vr)
         {
             held.AddComponent<Rigidbody>().isKinematic = true;
@@ -660,7 +753,14 @@ public sealed class WristInventory : MonoBehaviour
     void DrinkNow() { string id = heldId; PutAway(); Consume(id); ShardlightHUD.Heal(.4f); ShardlightHUD.ShowHint("You feel {restored}.", 2f); }
     // VR: let go of a bomb and its fuse lights. Uses one bomb; pull another from the watch.
     void LightFuse() { var b = held; held = null; heldId = null; holding = false; bombs = Mathf.Max(0, bombs - 1); StartCoroutine(Fuse(b)); }
-    void Shoot(Vector3 pos, Vector3 dir, float speed = 35f) { if (arrows <= 0) { Empty(); return; } arrows--; Arrow(pos, dir, speed); }
+    void Shoot(Vector3 pos, Vector3 dir, float speed = 35f) { if (arrows <= 0) { Empty(); return; } arrows--; Arrow(pos, dir, speed); Noise(pos, 5f); }   // the bow's twang
+    /// Golems within radius of this spot hear it and turn toward the player (who made it), sharper for a while.
+    public static void Noise(Vector3 at, float radius)
+    {
+        var cam = Camera.main; if (!cam) return;
+        foreach (var g in FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None))
+            if (g.isActiveAndEnabled && Vector3.Distance(g.transform.position, at) <= radius) g.SendMessage("HearNoise", cam.transform.position, SendMessageOptions.DontRequireReceiver);
+    }
     void Empty()
     {
         ShardlightHUD.ShowHint(heldKind == "bow" ? "Out of {arrows}. Walk over your arrows to pick them back up."
@@ -672,6 +772,7 @@ public sealed class WristInventory : MonoBehaviour
         if (!b) yield break;
         Vector3 pos = b.transform.position; Destroy(b);
         Blast(pos, pos, 4f, 10f, "bomb");
+        Noise(pos, 25f);   // everyone nearby hears that
         if (view)   // too close? it hurts you too
         {
             float d = Vector3.Distance(view.transform.position - Vector3.up * .8f, pos);
@@ -900,7 +1001,7 @@ public class Damageable : MonoBehaviour
         health -= amount; flash = 1f; ghostWait = Time.time + .4f;
         Debug.Log($"[Damage] {name} took {amount:0} ({Mathf.Max(0, health):0}/{maxHealth:0} left)", this);
         ShardlightHUD.HitMarker(health <= 0f);
-        if (golem) golem.SendMessage("BlockGrab", 6f, SendMessageOptions.DontRequireReceiver);   // hurt golems can't grab you for a while
+        if (golem) { golem.SendMessage("BlockGrab", 6f, SendMessageOptions.DontRequireReceiver); golem.SendMessage("Alarm", SendMessageOptions.DontRequireReceiver); }   // hurt golems come straight for you, but can't grab you for a while
         if (health <= 0f) StartCoroutine(Break());
         else if (golem) StartCoroutine(Flinch());
     }
@@ -1012,6 +1113,7 @@ public class ItemHit : MonoBehaviour
         if (Time.time < next || Mathf.Max(c.relativeVelocity.magnitude, speed) < minSpeed || ShardlightHUD.IsPlayer(c.collider) || c.collider.GetComponentInParent<GolemGuardAI>()) return;   // golems are handled in Update
         next = arrow ? float.MaxValue : Time.time + .3f;   // arrows hit once, then stick
         Damageable.Hit(c.collider, damage);
+        WristInventory.Noise(c.GetContact(0).point, 10f);   // arrows thunking in, thrown things landing
         c.collider.SendMessageUpwards("OnItemHit", arrow ? "bow" : "melee", SendMessageOptions.DontRequireReceiver);
         if (arrow) GetComponent<Rigidbody>().isKinematic = true;
     }
