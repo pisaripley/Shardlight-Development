@@ -10701,7 +10701,7 @@ PrefabInstance:
     - target: {fileID: 7257719084983945652, guid: 357fd6c1d93433041b3da915d51da5d5, type: 3}
       propertyPath: detectedClip
       value: 
-      objectReference: {fileID: 8300000, guid: 6c3955a2ccd4aba4bb12924d57d024fa, type: 3}
+      objectReference: {fileID: 8300000, guid: 24b43201f907fa84e86b52f30dece16a, type: 3}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
