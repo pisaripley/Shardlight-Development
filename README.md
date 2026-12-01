@@ -1,13 +1,82 @@
 # CST-320 VR Game Development
 
-Unity VR puzzle project with controller and hand-tracking support.
+## Milestone 6 — Shardlight audio
+
+Open this checkout in Unity 6000.3.25f1. For the Shardlight game, open
+`Assets/MainMenu.unity`, enter Play mode, and choose **Begin**. It loads the
+Forest. Mountain Pass and Ancient Ruins are also enabled in Build Settings.
+
+### What is in this build
+
+- Pisa’s gameplay history already includes a floating crystal sound and a
+  detection alert. Existing pickup, inventory and interaction cues are retained.
+- Shardlight now plays an original looping score. The Forest, Mountain Pass and
+  Ancient Ruins each have a different arrangement and a spatial ambience source.
+  The existing **Settings → Volume** control applies to the entire mix.
+- The Forest crystal cluster emits a positional shimmer within eleven
+  Unity units. The cue gets louder and repeats faster as you approach.
+- **Pause → Echo Trial (Audio Only)** is an optional activity. The screen and HUD
+  go black, gameplay pauses, and the score and world ambience give way to three
+  spatial relays. Each relay pings faster as you get closer. A double tone
+  signals that you’re close enough and facing it. Tune all three to restore
+  sight. Distinct cues mark misses, boundaries and successful tuning.
+- The trial moves an acoustic position while the player rig stays in place.
+  It works seated and doesn’t require walking around the physical room.
+
+### How to test
+
+1. In the Forest, approach the crystal cluster and listen for the shimmer.
+   Turn left and right to hear it shift, then walk away to hear it fade.
+   Listen for the score and area ambience. Change the master
+   volume and check that the mix follows it.
+2. Open the pause menu with **Esc**, gamepad **Start**, or the left controller’s
+   menu button. Choose **Echo Trial (Audio Only)** and read the briefing.
+3. Start the trial. Check that the view, hands, rays and HUD disappear in both
+   eyes. Use **WASD + mouse**, **gamepad sticks**, or **left XR stick + head
+   direction** to move and orient. With tracked hands, hold a left pinch to move
+   forward and turn your head to steer.
+4. Follow the ping, wait for two equal notes and press **E**, gamepad **X**,
+   right controller trigger, or right pinch to tune. Try interacting early
+   once to hear the miss cue. Tune all three and verify that sight, the pause
+   screen and normal audio return.
+5. Enter again and exit partway using pause or by holding both pinches for one
+   second. Resume and verify that standard movement and UI work. Try to start
+   with Volume muted and check for the prompt.
+
+For feedback, record the device, input method, relay completion, any cues
+the tester confused, and where they got stuck. Ask them to describe which
+direction they heard and how they knew when to act. Record what you change
+afterward and have them retry the same step. Spatial separation, ping timing,
+and cue levels are in `Assets/UIandDetectionSystem/ShardlightAudio.cs`.
+
+### Individual video and joint design document
+
+Each teammate should record their own video in a quiet, organized setting.
+Introduce yourself and Shardlight, then record the title screen and Forest.
+Explain the explorer’s goal of restoring the light of Veyra, and show an
+actual character encounter or threat from your build. Demonstrate one
+distinctive feature such as the wrist inventory or shard collection. Then
+show Echo Trial’s briefing, narrate briefly over the blackout, and pause the
+narration so viewers can hear the directional pings and tuning cue. End with
+the completion chime and the return of sight. Use headset capture or cast and
+record on a computer. Confirm the recording includes stereo game audio.
+
+In the joint game design document, add one row per teammate with their name,
+individual video link and recording date. Check that the instructor can open
+every link. Add a short playtest section with the feedback, resulting changes
+and retest outcome. Use the course project handout in Class Resources to check
+submission details.
+
+## Earlier puzzle prototype
+
+The legacy puzzle scene is available for comparison with the course prototype.
 
 ## Open the project
 
 1. Clone this repository.
 2. In Unity Hub, add the repository folder as a project.
 3. Open it with **Unity 6.3 LTS (6000.3.25f1)** and allow Unity to import assets and restore packages.
-4. Open `Assets/Scenes/SampleScene.unity`.
+4. Open `Assets/GAME SCENES/SampleScene.unity` for the legacy puzzles.
 
 The repository includes the complete `Assets`, `Packages`, and `ProjectSettings` folders. Unity regenerates its `Library`, `Temp`, and other local cache folders.
 
