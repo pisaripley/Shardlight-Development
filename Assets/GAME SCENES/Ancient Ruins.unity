@@ -2776,6 +2776,10 @@ MonoBehaviour:
   slideSeconds: 0.16
   itemModels: []
   pullDistance: 0.12
+  maxArrows: 12
+  maxBombs: 3
+  bombRecharge: 20
+  aimDrain: 0.2
   exampleItemsInEditor: 1
 --- !u!1001 &519434149
 PrefabInstance:
@@ -2966,6 +2970,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 7891413390374165138}
     m_Modifications:
+    - target: {fileID: 5291959691871055534, guid: 4f6122b02aea27540b60ee221b7415e5, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1.2
+      objectReference: {fileID: 0}
     - target: {fileID: 5291959691871055534, guid: 4f6122b02aea27540b60ee221b7415e5, type: 3}
       propertyPath: m_LocalPosition.x
       value: 2.8951497
@@ -3651,6 +3659,8 @@ MonoBehaviour:
   viewAngle: 60
   hearingRadius: 7
   eyeHeight: 3
+  searchAreaRadius: 12
+  wallMuffle: 0.4
   sightBlockers:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -9388,11 +9398,14 @@ MonoBehaviour:
   searchRadius: 11
   healthColor: {r: 0.92, g: 0.27, b: 0.32, a: 1}
   staminaColor: {r: 1, g: 0.83, b: 0.3, a: 1}
+  safetyCheck: 1
+  poseHold: 1
+  safetyImage: {fileID: 0}
   forceVR: 0
   font: {fileID: 0}
-  vrDistance: 1.6
-  vrScale: 0.0013
-  vrDeadzone: 15
+  vrHudDistance: 1.1
+  vrHudWidth: 80
+  vrFollow: 10
   gold: {r: 1, g: 0.82, b: 0.42, a: 1}
   panel: {r: 0.08, g: 0.07, b: 0.09, a: 0.82}
   textColor: {r: 0.97, g: 0.94, b: 0.87, a: 1}
@@ -9405,6 +9418,7 @@ MonoBehaviour:
   detectedClip: {fileID: 0}
   caughtClip: {fileID: 0}
   volume: 0.7
+  spiritColor: {r: 0.55, g: 0.82, b: 1, a: 1}
 --- !u!114 &1932704973
 MonoBehaviour:
   m_ObjectHideFlags: 0

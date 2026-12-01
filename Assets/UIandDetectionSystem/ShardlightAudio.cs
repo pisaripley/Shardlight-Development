@@ -1,386 +1,168 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.XR.Hands;
-using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 
-/// <summary>A seated, audio-only trial. Movement is in the acoustic map; the game rig stays put.</summary>
-public sealed class ShardlightAudio : MonoBehaviour
+/// Shardlight music + sound effects. Adds itself to the Ancient Ruins and Prologue Castle scenes; no setup needed.
+/// Put the audio files in Assets/Resources/Audio/.
+///  - Music: a calm exploration loop, plus a tension layer (drums, strings) that fades in when a golem is suspicious
+///    or has spotted you, and fades out when things calm down. Both layers stay in time with each other.
+///  - Ambience: wind and water loops, with birds, crows, falling rubble and distant golem groans around you.
+///  - Footsteps on stone for the player, heavy stomps for golems (in 3D, so you can hear where they are).
+///  - A chime when you pick up a shard.
+/// Other scripts can call ShardlightSoundtrack.Play("Shard_Pickup") or ShardlightSoundtrack.PlayAt("Golem_Grind", position).
+public class ShardlightSoundtrack : MonoBehaviour
 {
-    static readonly Vector2[] Relays = { new(2.4f, 3.8f), new(-2.5f, 6.5f), new(1.5f, 9.1f) };
-    readonly List<Canvas> hiddenCanvases = new();
-    readonly List<Camera> hiddenCameras = new();
-    readonly List<LocomotionProvider> stoppedLocomotion = new();
-    readonly List<AudioSource> pausedSources = new();
-    readonly List<AudioClip> clips = new();
-    AudioSource music, ambience, beacon, feedback, footsteps;
-    AudioClip ping, ready, refused, secured, complete, boundary;
-    AudioClip step;
-    CharacterController walker;
-    Vector3 lastPosition;
-    float stride;
-    bool alternateFoot;
-    InputAction move, turn;
-    Camera view;
-    UniversalAdditionalCameraData cameraData;
-    CameraClearFlags clearFlags;
-    Color background;
-    CursorLockMode cursorLock;
-    bool cursorVisible;
-    int mask;
-    bool post, vr, rightPinched, atRelay, atEdge;
-    Vector2 position;
-    Vector3 north;
-    float yaw, nextPing, bothHeld;
-    int relay;
-    public bool InTrial => view != null;
+    [Header("Music (Resources/Audio names)")]
+    public string exploreTrack = "Ruins_Explore";
+    public string tensionTrack = "Ruins_Tension";
+    [Range(0, 1)] public float musicVolume = .4f;
+    [Header("Ambience")]
+    public string[] ambienceLoops = { "Amb_Wind", "Amb_Water" };
+    [Range(0, 1)] public float ambienceVolume = .35f;
+    public string[] distantSounds = { "Bird_1", "Bird_2", "Bird_3", "Crow", "Rubble_Distant", "Golem_Groan_Distant" };
+    public Vector2 distantEvery = new Vector2(6f, 16f);   // seconds between distant sounds
+    [Header("Footsteps")]
+    [Range(0, 1)] public float footstepVolume = .45f;
+    public float strideLength = 1.7f;                     // metres per step
+    [Range(0, 1)] public float golemStepVolume = .9f;
 
-    void Awake()
+    public static ShardlightSoundtrack Instance { get; private set; }
+    static readonly Dictionary<string, AudioClip> cache = new Dictionary<string, AudioClip>();
+
+    AudioSource explore, tension, sfx; float tensionLevel, nextDistant, playerTravel; Vector3 lastPlayer; Transform player;
+    readonly List<Golem> golems = new List<Golem>(); float nextScan; int lastShards;
+    class Golem { public NavMeshAgent agent; public GolemGuardAI ai; public AudioSource src; public float travel; public Vector3 last; }
+
+    // ---- auto-add to the story scenes (by name), like the HUD and sky
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void AutoAdd() { SceneManager.sceneLoaded -= OnScene; SceneManager.sceneLoaded += OnScene; OnScene(SceneManager.GetActiveScene(), LoadSceneMode.Single); }
+    static void OnScene(Scene s, LoadSceneMode m)
     {
-        music = Source("Score", 0);
-        ambience = Source("Local ambience", 1);
-        beacon = Source("Echo relay", 1);
-        feedback = Source("Trial feedback", 0);
-        string area = SceneManager.GetActiveScene().name;
-        int biome = area == "Mountain Pass" ? 1 : area == "Ancient Ruins" ? 2 : 0;
-        music.clip = Score(biome);
-        music.loop = true;
-        music.volume = .18f;
-        music.Play();
-        if (area != "MainMenu")
+        if (Object.FindAnyObjectByType<ShardlightSoundtrack>()) return;   // one already placed by hand
+        string n = s.name.ToLowerInvariant();
+        bool ruins = n.Contains("ruin"), castle = n.Contains("castle") || n.Contains("prologue");
+        if (!ruins && !castle) return;
+        var a = new GameObject("Shardlight Soundtrack").AddComponent<ShardlightSoundtrack>();
+        SceneManager.MoveGameObjectToScene(a.gameObject, s);
+        if (castle && !ruins)
         {
-            footsteps = Source("Footsteps", 1);
-            footsteps.rolloffMode = AudioRolloffMode.Linear;
-            footsteps.maxDistance = 7f;
-            step = BootStep(biome);
-            ambience.clip = Air(biome);
-            ambience.loop = true;
-            ambience.volume = .085f;
-            ambience.minDistance = 4f;
-            var camera = Camera.main;
-            ambience.transform.position = camera ? camera.transform.position + new Vector3(-3, 1, 4) : transform.position;
-            ambience.Play();
+            a.exploreTrack = "Castle_Explore"; a.tensionTrack = "Castle_Tension";
+            a.distantSounds = new[] { "Crow", "Rubble_Distant", "Golem_Groan_Distant", "Bird_2" };
+            a.distantEvery = new Vector2(8f, 20f);
         }
-        ping = Notes("Relay ping", .15f, 740, 980);
-        ready = Notes("Aligned", .11f, 650, 650);
-        refused = Notes("Out of range", .12f, 260, 180);
-        secured = Notes("Relay secured", .12f, 392, 494, 659);
-        complete = Notes("Trial complete", .18f, 392, 494, 659, 784);
-        boundary = Notes("Boundary", .075f, 155, 155);
-        move = new InputAction("Trial move", InputActionType.Value, expectedControlType: "Vector2");
-        move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/w").With("Down", "<Keyboard>/s")
-            .With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
-        move.AddBinding("<Gamepad>/leftStick");
-        move.AddBinding("<XRController>{LeftHand}/primary2DAxis");
-        turn = new InputAction("Trial turn", InputActionType.Value, "<Gamepad>/rightStick", expectedControlType: "Vector2");
     }
 
-    void LateUpdate()
+    public static AudioClip Clip(string name)
     {
-        if (!footsteps) return;
-        if (!walker)
-        {
-            var camera = Camera.main;
-            if (camera) walker = camera.GetComponentInParent<CharacterController>();
-            if (!walker) return;
-            lastPosition = walker.transform.position;
-        }
-
-        Vector3 current = walker.transform.position;
-        Vector3 travel = current - lastPosition;
-        lastPosition = current;
-        travel.y = 0;
-        float distance = travel.magnitude;
-        if (ShardlightMenus.IsOpen || !walker.isGrounded || distance > .65f)
-        {
-            stride = 0;
-            return;
-        }
-        if (distance < .002f) return;
-        stride += distance;
-        if (stride < .82f) return;
-
-        stride -= .82f;
-        alternateFoot = !alternateFoot;
-        footsteps.transform.position = walker.bounds.center - Vector3.up * (walker.bounds.extents.y - .08f)
-            + walker.transform.right * (alternateFoot ? .13f : -.13f);
-        footsteps.pitch = alternateFoot ? 1.04f : .96f;
-        footsteps.PlayOneShot(step, .65f);
+        if (string.IsNullOrEmpty(name)) return null;
+        if (!cache.TryGetValue(name, out var c) || !c) { c = Resources.Load<AudioClip>("Audio/" + name); cache[name] = c; if (!c) Debug.LogWarning("Shardlight Soundtrack: missing Assets/Resources/Audio/" + name); }
+        return c;
+    }
+    public static void Play(string name, float volume = 1f) { var c = Clip(name); if (c && Instance) Instance.sfx.PlayOneShot(c, volume); }
+    public static void PlayAt(string name, Vector3 pos, float volume = 1f, float pitch = 1f) => PlayAt(Clip(name), pos, volume, pitch);
+    static void PlayAt(AudioClip c, Vector3 pos, float volume, float pitch)
+    {
+        if (!c) return;
+        var go = new GameObject("SFX " + c.name); go.transform.position = pos;
+        var s = go.AddComponent<AudioSource>(); s.clip = c; s.volume = volume; s.pitch = pitch; s.spatialBlend = 1f;
+        s.rolloffMode = AudioRolloffMode.Linear; s.minDistance = 3f; s.maxDistance = 45f; s.dopplerLevel = 0f; s.Play();
+        Destroy(go, c.length / Mathf.Max(.1f, pitch) + .1f);
     }
 
-    public bool Begin(bool headset)
+    void Awake() { Instance = this; }
+    void OnDestroy() { if (Instance == this) Instance = null; }
+
+    void Start()
     {
-        var camera = Camera.main;
-        if (!camera || AudioListener.volume < .05f) return false;
-
-        vr = headset;
-        view = camera;
-        mask = view.cullingMask;
-        clearFlags = view.clearFlags;
-        background = view.backgroundColor;
-        cameraData = view.GetUniversalAdditionalCameraData();
-        post = cameraData.renderPostProcessing;
-        view.cullingMask = 0;
-        view.clearFlags = CameraClearFlags.SolidColor;
-        view.backgroundColor = Color.black;
-        cameraData.renderPostProcessing = false;
-        foreach (var other in Camera.allCameras)
-        {
-            if (other == view) continue;
-            hiddenCameras.Add(other);
-            other.enabled = false;
-        }
-        foreach (var provider in FindObjectsByType<LocomotionProvider>(FindObjectsSortMode.None))
-        {
-            if (!provider.enabled) continue;
-            stoppedLocomotion.Add(provider);
-            provider.enabled = false;
-        }
-        cursorLock = Cursor.lockState;
-        cursorVisible = Cursor.visible;
-        if (!vr)
-        {
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-        }
-        foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
-        {
-            if (!canvas.enabled) continue;
-            hiddenCanvases.Add(canvas);
-            canvas.enabled = false;
-        }
-        foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
-        {
-            if (source == beacon || source == feedback || !source.isPlaying) continue;
-            pausedSources.Add(source);
-            source.Pause();
-        }
-
-        north = Flat(view.transform.forward, Vector3.forward);
-        position = Vector2.zero;
-        yaw = 0;
-        relay = 0;
-        nextPing = Time.unscaledTime + .25f;
-        bothHeld = 0;
-        atRelay = atEdge = rightPinched = false;
-        move.Enable();
-        turn.Enable();
-        return true;
+        explore = Source(Clip(exploreTrack), true, 0f); tension = Source(Clip(tensionTrack), true, 0f);
+        double at = AudioSettings.dspTime + .2;                         // start both layers on the same sample so they stay in time
+        if (explore.clip) explore.PlayScheduled(at);
+        if (tension.clip) tension.PlayScheduled(at);
+        foreach (var a in ambienceLoops) { var s = Source(Clip(a), true, ambienceVolume); if (s.clip) { s.time = Random.value * s.clip.length; s.Play(); } }
+        sfx = Source(null, false, 1f);
+        nextDistant = Time.time + Random.Range(distantEvery.x, distantEvery.y);
+        lastShards = ShardCount();
     }
 
-    // Returns true when the trial is complete or the player exits.
-    public bool Tick(bool exit, bool interact)
+    AudioSource Source(AudioClip c, bool loop, float vol)
     {
-        if (!view || exit) { End(); return true; }
-        bool left = vr && Pinched(MetaAimHand.left);
-        bool right = vr && Pinched(MetaAimHand.right);
-        bool handAction = right && !rightPinched && !left;
-        rightPinched = right;
-        float dt = Time.unscaledDeltaTime;
-        bothHeld = left && right ? bothHeld + dt : 0;
-        if (bothHeld >= 1f) { End(); return true; }
+        var s = gameObject.AddComponent<AudioSource>(); s.clip = c; s.loop = loop; s.volume = vol; s.playOnAwake = false; s.spatialBlend = 0f; return s;
+    }
 
-        Vector3 east = Vector3.Cross(Vector3.up, north);
-        if (!vr)
+    void Update()
+    {
+        float dt = Time.deltaTime;
+        if (Time.time > nextScan) Scan();
+
+        // music: tension follows the golems (suspicious = half, spotted / alarm raised = full)
+        float want = 0f;
+        foreach (var g in golems)
         {
-            float mouse = Mouse.current != null ? Mouse.current.delta.ReadValue().x : 0;
-            yaw += mouse * .14f + turn.ReadValue<Vector2>().x * 100f * dt;
+            if (!g.ai || !g.ai.isActiveAndEnabled) continue;
+            var st = g.ai.CurrentState;
+            if (st == GolemGuardAI.State.Chase || st == GolemGuardAI.State.Escort) want = 1f;
+            else if (st == GolemGuardAI.State.Suspicious || st == GolemGuardAI.State.Investigate || st == GolemGuardAI.State.Search || g.ai.Suspicion > .15f) want = Mathf.Max(want, .55f);
         }
-        Vector3 facing = vr ? Flat(view.transform.forward, north) : Quaternion.Euler(0, yaw, 0) * north;
-        Vector3 sideways = Vector3.Cross(Vector3.up, facing);
-        Vector2 input = move.ReadValue<Vector2>();
-        if (left) input = right ? Vector2.zero : Vector2.up;
-        Vector3 step = (facing * input.y + sideways * input.x) * (1.45f * dt);
-        Vector2 next = position + new Vector2(Vector3.Dot(step, east), Vector3.Dot(step, north));
-        position = new Vector2(Mathf.Clamp(next.x, -4.5f, 4.5f), Mathf.Clamp(next.y, -1f, 10.5f));
-        bool edge = next != position;
-        if (edge && !atEdge) feedback.PlayOneShot(boundary, .45f);
-        atEdge = edge;
+        if (WantedSystem.IsActive) want = Mathf.Max(want, .8f);
+        tensionLevel = Mathf.MoveTowards(tensionLevel, want, dt * (want > tensionLevel ? .8f : .15f));   // rise fast, settle slowly
+        float duck = ShardlightHUD.Praying ? .5f : 1f;                    // quieter while praying
+        if (explore) explore.volume = musicVolume * duck * Mathf.Lerp(1f, .6f, tensionLevel);
+        if (tension) tension.volume = musicVolume * duck * tensionLevel;
 
-        Vector2 offset = Relays[relay] - position;
-        Vector3 direction = east * offset.x + north * offset.y;
-        Vector3 audibleDirection = vr ? direction : Quaternion.Euler(0, -yaw, 0) * direction;
-        float distance = offset.magnitude;
-        beacon.transform.position = view.transform.position + audibleDirection;
-        bool aligned = distance < .2f || Vector3.Dot(facing, direction.normalized) > .65f;
-        bool locked = distance < .95f && aligned;
-        if (locked && !atRelay) feedback.PlayOneShot(ready, .55f);
-        atRelay = locked;
-        if (Time.unscaledTime >= nextPing)
+        // distant sounds somewhere around the player
+        if (player && Time.time > nextDistant && distantSounds.Length > 0)
         {
-            beacon.pitch = 1f + relay * .13f;
-            beacon.PlayOneShot(ping, .75f);
-            nextPing = Time.unscaledTime + Mathf.Lerp(.35f, 1.15f, Mathf.Clamp01(distance / 7f));
+            nextDistant = Time.time + Random.Range(distantEvery.x, distantEvery.y);
+            var dir = Quaternion.Euler(0, Random.value * 360f, 0) * Vector3.forward;
+            PlayAt(Clip(distantSounds[Random.Range(0, distantSounds.Length)]), player.position + dir * Random.Range(14f, 30f) + Vector3.up * Random.Range(0f, 6f), ambienceVolume * 1.6f, Random.Range(.9f, 1.1f));
         }
 
-        if (!interact && !handAction) return false;
-        if (!locked) { feedback.PlayOneShot(refused, .65f); return false; }
-
-        beacon.Stop();
-        if (++relay == Relays.Length)
+        // player footsteps
+        if (player)
         {
-            End();
-            feedback.PlayOneShot(complete, .8f);
-            return true;
+            var p = player.position; var flat = new Vector3(p.x - lastPlayer.x, 0, p.z - lastPlayer.z); lastPlayer = p;
+            if (flat.magnitude < 2f && Grounded()) playerTravel += flat.magnitude; else playerTravel = 0f;   // ignore teleports
+            if (playerTravel > strideLength) { playerTravel = 0f; PlayAt(Clip("Step_Stone_" + Random.Range(1, 5)), p, footstepVolume, Random.Range(.9f, 1.1f)); }
         }
-        feedback.PlayOneShot(secured, .72f);
-        atRelay = false;
-        nextPing = Time.unscaledTime + .6f;
-        return false;
-    }
 
-    void End()
-    {
-        if (view)
+        // golem stomps
+        foreach (var g in golems)
         {
-            view.cullingMask = mask;
-            view.clearFlags = clearFlags;
-            view.backgroundColor = background;
-            cameraData.renderPostProcessing = post;
-            Cursor.lockState = cursorLock;
-            Cursor.visible = cursorVisible;
+            if (!g.agent || !g.agent.isActiveAndEnabled) continue;
+            var p = g.agent.transform.position; g.travel += Vector3.Distance(p, g.last); g.last = p;
+            if (g.travel > 1.9f) { g.travel = 0f; g.src.pitch = Random.Range(.85f, 1.05f); g.src.PlayOneShot(Clip("Golem_Stomp_" + Random.Range(1, 3)), golemStepVolume); }
         }
-        view = null;
-        foreach (var canvas in hiddenCanvases) if (canvas) canvas.enabled = true;
-        hiddenCanvases.Clear();
-        foreach (var camera in hiddenCameras) if (camera) camera.enabled = true;
-        hiddenCameras.Clear();
-        foreach (var provider in stoppedLocomotion) if (provider) provider.enabled = true;
-        stoppedLocomotion.Clear();
-        foreach (var source in pausedSources) if (source) source.UnPause();
-        pausedSources.Clear();
-        if (beacon) beacon.Stop();
-        if (feedback) feedback.Stop();
-        move?.Disable();
-        turn?.Disable();
+
+        // shard pickup chime
+        int sh = ShardCount(); if (sh > lastShards) Play("Shard_Pickup", .9f); lastShards = sh;
     }
 
-    void OnDestroy()
-    {
-        End();
-        move?.Dispose();
-        turn?.Dispose();
-        foreach (var clip in clips) Destroy(clip);
-    }
+    bool Grounded() { var cc = player ? player.GetComponent<CharacterController>() : null; return !cc || cc.isGrounded || cc.velocity.y > -1f; }
 
-    static bool Pinched(MetaAimHand hand)
+    void Scan()   // find the player and any golems (they can spawn later)
     {
-        if (hand == null || !hand.added || !hand.isTracked.isPressed) return false;
-        var flags = (MetaAimFlags)hand.aimFlags.ReadValue();
-        return (flags & (MetaAimFlags.Valid | MetaAimFlags.SystemGesture | MetaAimFlags.MenuPressed)) == MetaAimFlags.Valid
-            && hand.indexPressed.isPressed;
-    }
-
-    static Vector3 Flat(Vector3 vector, Vector3 fallback)
-    {
-        vector.y = 0;
-        return vector.sqrMagnitude > .01f ? vector.normalized : fallback;
-    }
-
-    AudioSource Source(string label, float spatial)
-    {
-        var node = new GameObject(label);
-        node.transform.SetParent(transform, false);
-        var source = node.AddComponent<AudioSource>();
-        source.playOnAwake = false;
-        source.spatialBlend = spatial;
-        source.dopplerLevel = 0;
-        source.minDistance = 1.15f;
-        source.maxDistance = 28f;
-        return source;
-    }
-
-    const int Rate = 24000;
-
-    AudioClip Clip(string label, float[] samples)
-    {
-        var clip = AudioClip.Create(label, samples.Length, 1, Rate, false);
-        clip.SetData(samples, 0);
-        clips.Add(clip);
-        return clip;
-    }
-
-    AudioClip Notes(string label, float length, params float[] frequencies)
-    {
-        int span = Mathf.RoundToInt(length * Rate);
-        var samples = new float[span * frequencies.Length];
-        for (int note = 0; note < frequencies.Length; note++)
+        nextScan = Time.time + 2f;
+        if (!player)
         {
-            for (int index = 0; index < span; index++)
-            {
-                float time = index / (float)Rate;
-                float phase = 2f * Mathf.PI * frequencies[note] * time;
-                float envelope = Mathf.Sin(Mathf.PI * index / (span - 1));
-                samples[note * span + index] = envelope * (.54f * Mathf.Sin(phase) + .17f * Mathf.Sin(2 * phase));
-            }
+            var cc = FindAnyObjectByType<CharacterController>();
+            player = cc ? cc.transform : (Camera.main ? Camera.main.transform : null);
+            if (player) lastPlayer = player.position;
         }
-        return Clip(label, samples);
+        foreach (var ai in FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None))
+        {
+            if (golems.Exists(g => g.ai == ai)) continue;
+            var src = ai.gameObject.AddComponent<AudioSource>();
+            src.spatialBlend = 1f; src.rolloffMode = AudioRolloffMode.Linear; src.minDistance = 4f; src.maxDistance = 40f; src.dopplerLevel = 0f; src.playOnAwake = false;
+            golems.Add(new Golem { ai = ai, agent = ai.GetComponent<NavMeshAgent>(), src = src, last = ai.transform.position });
+        }
+        golems.RemoveAll(g => !g.ai);
     }
 
-    AudioClip Score(int biome)
+    static System.Reflection.FieldInfo shardField;
+    static int ShardCount()   // reads the HUD's collected-shard list without changing the HUD
     {
-        const int duration = 16;
-        var samples = new float[duration * Rate];
-        int[,] chords = { { 45, 52, 57 }, { 41, 48, 57 }, { 48, 55, 60 }, { 43, 50, 55 } };
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = i / (float)Rate;
-            int chord = (int)t / 4;
-            float local = t % 4f;
-            float envelope = Mathf.Pow(Mathf.Sin(Mathf.PI * local / 4f), .7f);
-            for (int note = 0; note < 3; note++)
-            {
-                float frequency = 440f * Mathf.Pow(2, (chords[chord, note] + biome * 2 - 69) / 12f);
-                float phase = Mathf.PI * 2f * frequency * local;
-                samples[i] += envelope * (.17f * Mathf.Sin(phase) + .035f * Mathf.Sin(2 * phase)) *
-                    (.8f + .2f * Mathf.Cos(Mathf.PI * local + note));
-            }
-        }
-        return Clip("Veyra score", samples);
-    }
-
-    AudioClip Air(int biome)
-    {
-        const int duration = 10;
-        var samples = new float[duration * Rate];
-        var random = new System.Random(721 + biome);
-        float low = 0, slow = 0;
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = i / (float)Rate;
-            float noise = (float)random.NextDouble() * 2f - 1f;
-            low = Mathf.Lerp(low, noise, .12f);
-            slow = Mathf.Lerp(slow, low, .025f);
-            float fade = Mathf.Clamp01(Mathf.Min(t, duration - t) * 3f);
-            float gust = .72f + .16f * Mathf.Sin(t * (.83f + .12f * biome));
-            float bed = biome == 0 ? (low - slow) * .75f : biome == 1 ? slow * 2.2f : slow * 1.2f;
-            float chirpPhase = t % 3.15f;
-            float birds = biome == 0 && chirpPhase < .19f
-                ? .085f * Mathf.Sin(Mathf.PI * chirpPhase / .19f) *
-                  Mathf.Sin(2f * Mathf.PI * (1550f + 1200f * chirpPhase) * chirpPhase)
-                : 0;
-            samples[i] = fade * (gust * bed + birds);
-        }
-        return Clip("Veyra ambience", samples);
-    }
-
-    AudioClip BootStep(int biome)
-    {
-        var samples = new float[Rate / 5];
-        var random = new System.Random(451 + biome);
-        float low = 0;
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float t = i / (float)Rate;
-            float noise = (float)random.NextDouble() * 2f - 1f;
-            low = Mathf.Lerp(low, noise, biome == 1 ? .29f : .13f);
-            float attack = Mathf.Clamp01(t * 240f);
-            float thud = .42f * Mathf.Sin(2f * Mathf.PI * (68f - 90f * t) * t) * Mathf.Exp(-39f * t);
-            float scuff = (.46f * low + .09f * noise) * Mathf.Exp(-(biome == 2 ? 24f : 16f) * t);
-            samples[i] = attack * (thud + scuff) * Mathf.Clamp01((.2f - t) * 50f);
-        }
-        return Clip("Bootstep", samples);
+        if (shardField == null) shardField = typeof(ShardlightHUD).GetField("shards", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        return shardField != null && shardField.GetValue(null) is System.Collections.ICollection c ? c.Count : 0;
     }
 }
