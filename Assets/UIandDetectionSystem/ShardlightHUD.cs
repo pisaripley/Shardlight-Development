@@ -70,6 +70,19 @@ public class ShardlightHUD : MonoBehaviour
     [Tooltip("VR visor: how far in front of your eyes the HUD sits (metres), how wide it spans (degrees), and how tightly it follows your head.")]
     public float vrHudDistance = 1.1f, vrHudWidth = 80f, vrFollow = 10f;
     Quaternion hudRot;
+    [Header("Visor (helmet-style HUD)")]
+    [Tooltip("Draw the HUD on a curved lens that wraps around your view, like a helmet display. Works in VR and on desktop.")]
+    public bool visor = true;
+    [Tooltip("VR: how wide the visor wraps (degrees) and how far the lens sits from your eyes (metres). 80-90 keeps the edges readable.")]
+    public float visorWidthVR = 86f, visorRadiusVR = 1.6f;
+    [Tooltip("Desktop: how much of the screen the visor covers (1 = edge to edge).")]
+    [Range(.8f, 1f)] public float visorFillDesktop = .94f;
+    [Tooltip("How much the lens wraps around you. 0 = flat, 1 = full helmet wrap. Keep it gentle (about 0.3-0.45).")]
+    [Range(0f, 1f)] public float visorCurve = .35f;
+    [Tooltip("A layer nothing else uses. The HUD is drawn privately on it, then shown on the curved lens.")]
+    public int visorLayer = 30;
+    RenderTexture visorRT; Camera visorCam; Transform visorTf; MeshFilter visorMesh; Material visorMat; float visorH, visorV, visorTick, visorFov, visorAspect;
+    readonly List<Image> frameParts = new List<Image>(); Image crest, crestGlow;
     [Header("Colours")]
     public Color gold = new Color(1f, .82f, .42f), panel = new Color(.08f, .07f, .09f, .82f), textColor = new Color(.97f, .94f, .87f);
     public Color calm = new Color(.62f, .76f, .92f), suspicious = new Color(1f, .8f, .25f), detected = new Color(1f, .3f, .2f);
@@ -173,7 +186,14 @@ public class ShardlightHUD : MonoBehaviour
 
     // ---------------------------------------------------------------- setup
     void Awake() { if (Instance && Instance != this) { enabled = false; return; } Instance = this; audioSrc = gameObject.AddComponent<AudioSource>(); range = radarRange; }
-    void OnDestroy() { if (Instance == this) Instance = null; }
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+        if (visorRT) { visorRT.Release(); Destroy(visorRT); }
+        if (visorCam) Destroy(visorCam.gameObject);
+        if (visorTf) Destroy(visorTf.gameObject);
+        if (canvasRT && visor) Destroy(canvasRT.gameObject);
+    }
 
     IEnumerator Start()
     {
@@ -192,8 +212,9 @@ public class ShardlightHUD : MonoBehaviour
         go.transform.SetParent(transform, false);
         canvasRT = (RectTransform)go.transform;
         var canvas = go.GetComponent<Canvas>();
-        if (vr) { overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f); }   // VR: HUD never clips into walls
-        if (vr) { canvas.renderMode = RenderMode.WorldSpace; canvasRT.sizeDelta = new Vector2(1600, 900); canvasRT.localScale = Vector3.one * (2f * vrHudDistance * Mathf.Tan(vrHudWidth * .5f * Mathf.Deg2Rad) / 1600f); }   // sized by angle, so it fills your view the same at any distance
+        if (vr && !visor) { overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f); }   // VR: HUD never clips into walls
+        if (visor) SetupVisor(go, canvas);
+        else if (vr) { canvas.renderMode = RenderMode.WorldSpace; canvasRT.sizeDelta = new Vector2(1600, 900); canvasRT.localScale = Vector3.one * (2f * vrHudDistance * Mathf.Tan(vrHudWidth * .5f * Mathf.Deg2Rad) / 1600f); }   // sized by angle, so it fills your view the same at any distance
         else
         {
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -208,6 +229,7 @@ public class ShardlightHUD : MonoBehaviour
         var bd = Rect("Alert Border", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); bd.anchorMax = Vector2.one;
         border = Img(bd, Sdf(64, p => (32f - Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y))) / 22f - .5f, 24), Color.clear); border.type = Image.Type.Sliced;
         glowSprite = SoftGlow();
+        if (visor) BuildVisorFrame();
 
         // top left: health (heart) + stamina (bolt) bars
         var vt = Rect("Vitals", canvasRT, new Vector2(0, 1), new Vector2(m, -m), new Vector2(BarW + 70f, 110f)); vt.localScale = Vector3.one * k;
@@ -281,7 +303,7 @@ public class ShardlightHUD : MonoBehaviour
         }
 
         if (safetyCheck) BuildSafety();   // every time a level loads
-        if (vr)   // curve the visor: corner panels turn in to face your eyes, like a helmet display
+        if (vr && !visor)   // curve the visor: corner panels turn in to face your eyes, like a helmet display
             foreach (RectTransform c in canvasRT)
                 if (c.anchorMin == c.anchorMax)
                     c.localRotation = Quaternion.Euler((c.anchorMin.y - .5f) * -24f, (c.anchorMin.x - .5f) * 44f, 0f);
@@ -675,10 +697,187 @@ public class ShardlightHUD : MonoBehaviour
     // smooth lag so it feels attached to you rather than glued to the lens.
     void LateUpdate()
     {
+        if (visor && visorTf) { UpdateVisor(); return; }
         if (!built || !vr || !cam) return;
         var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
         hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
         canvasRT.SetPositionAndRotation(cam.position + hudRot * Vector3.forward * vrHudDistance, hudRot);
+    }
+
+    // ---------------------------------------------------------------- visor (helmet-style HUD)
+    // The HUD is drawn flat, out of sight, by a private camera into a texture. That texture is shown on a curved
+    // lens (a slice of a sphere centred on your eyes), so the corner panels bend around you and tilt toward
+    // your eyes like a helmet display instead of floating as a flat window. Edges fade softly.
+    void SetupVisor(GameObject go, Canvas canvas)
+    {
+        var camC = cam ? cam.GetComponent<Camera>() : null;
+        VisorAngles(camC, out visorH, out visorV);
+        canvas.renderMode = RenderMode.WorldSpace;
+        go.transform.SetParent(null, false);                                  // lives on its own, far below the world
+        float ch = vr ? 900f : 1080f;                                          // same layout sizes as before (VR 900 tall, desktop 1080)
+        canvasRT.sizeDelta = new Vector2(ch * visorH / visorV, ch);           // same shape as the lens, so nothing stretches in the middle
+        canvasRT.localScale = Vector3.one * .001f;
+        canvasRT.SetPositionAndRotation(new Vector3(0f, -10000f, 0f), Quaternion.identity);
+
+        int w = vr ? 2048 : Mathf.Clamp(Screen.width, 1280, 2560), h = Mathf.Max(256, Mathf.RoundToInt(w * visorV / visorH));
+        visorRT = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { name = "HUD Visor", useMipMap = false, antiAliasing = 1 };
+        visorRT.Create();
+        visorCam = new GameObject("HUD Visor Camera").AddComponent<Camera>();
+        visorCam.transform.SetPositionAndRotation(canvasRT.position - Vector3.forward, Quaternion.identity);
+        visorCam.orthographic = true; visorCam.orthographicSize = ch * .0005f; visorCam.nearClipPlane = .1f; visorCam.farClipPlane = 5f;
+        visorCam.clearFlags = CameraClearFlags.SolidColor; visorCam.backgroundColor = Color.clear;
+        visorCam.cullingMask = 1 << visorLayer; visorCam.targetTexture = visorRT; visorCam.depth = -100f;
+        visorCam.stereoTargetEye = StereoTargetEyeMask.None; visorCam.allowHDR = false; visorCam.allowMSAA = false; visorCam.useOcclusionCulling = false;
+        canvas.worldCamera = visorCam;
+
+        visorTf = new GameObject("HUD Visor").transform;
+        visorMesh = visorTf.gameObject.AddComponent<MeshFilter>();
+        var mr = visorTf.gameObject.AddComponent<MeshRenderer>();
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
+        var sh = Shader.Find("Shardlight/Visor");
+        if (sh) visorMat = new Material(sh);
+        else { visorMat = new Material(Shader.Find("UI/Default")); visorMat.SetFloat("unity_GUIZTestMode", 8f); Debug.LogWarning("HUD visor: put ShardlightVisor.shader in Assets/Resources for the best look."); }
+        visorMat.mainTexture = visorRT; visorMat.renderQueue = 4000;
+        mr.sharedMaterial = visorMat;
+        visorMesh.sharedMesh = VisorLens(camC);
+        visorFov = camC ? camC.fieldOfView : 0f; visorAspect = camC ? camC.aspect : 0f;
+        HideVisorLayerFromCameras();
+    }
+
+    void VisorAngles(Camera c, out float h, out float v)
+    {
+        if (vr || !c) { h = visorWidthVR; v = visorWidthVR * 9f / 16f; return; }
+        float vf = c.fieldOfView, hf = 2f * Mathf.Atan(Mathf.Tan(vf * .5f * Mathf.Deg2Rad) * c.aspect) * Mathf.Rad2Deg;
+        h = hf * visorFillDesktop; v = vf * visorFillDesktop;
+    }
+
+    // A gently curved lens around the eye. curve blends a flat sheet (0) with a slice of a sphere (1).
+    // fitX/fitY (desktop): the whole lens is squeezed to fit inside the screen, so no corner ever falls off the edge.
+    static Mesh LensMesh(float h, float v, float radius, float curve, float fitX = 0f, float fitY = 0f)
+    {
+        const int nx = 48, ny = 24;
+        var dirs = new Vector3[(nx + 1) * (ny + 1)]; var uv = new Vector2[dirs.Length]; var cols = new Color[dirs.Length];
+        float th = Mathf.Tan(h * .5f * Mathf.Deg2Rad), tv = Mathf.Tan(v * .5f * Mathf.Deg2Rad), maxX = 0f, maxY = 0f;
+        for (int j = 0, i = 0; j <= ny; j++)
+            for (int x = 0; x <= nx; x++, i++)
+            {
+                float u = (float)x / nx, w = (float)j / ny;
+                var flat = new Vector3(th * (2f * u - 1f), tv * (2f * w - 1f), 1f).normalized;
+                var round = Quaternion.Euler(-(w - .5f) * v, (u - .5f) * h, 0f) * Vector3.forward;
+                var d = Vector3.Slerp(flat, round, curve);
+                dirs[i] = d; uv[i] = new Vector2(u, w); cols[i] = Color.white;
+                maxX = Mathf.Max(maxX, Mathf.Abs(d.x / d.z)); maxY = Mathf.Max(maxY, Mathf.Abs(d.y / d.z));
+            }
+        float kx = fitX > 0f ? fitX / maxX : 1f, ky = fitY > 0f ? fitY / maxY : 1f;
+        var verts = new Vector3[dirs.Length];
+        for (int i = 0; i < dirs.Length; i++)
+        {
+            var d = dirs[i];
+            verts[i] = new Vector3(d.x / d.z * kx, d.y / d.z * ky, 1f).normalized * radius;
+        }
+        var tris = new int[nx * ny * 6];
+        for (int j = 0, t = 0; j < ny; j++)
+            for (int x = 0; x < nx; x++)
+            {
+                int a = j * (nx + 1) + x, b = a + nx + 1;
+                tris[t++] = a; tris[t++] = b; tris[t++] = a + 1; tris[t++] = a + 1; tris[t++] = b; tris[t++] = b + 1;
+            }
+        var m = new Mesh { name = "Visor Lens", vertices = verts, uv = uv, colors = cols, triangles = tris };
+        m.bounds = new Bounds(Vector3.zero, Vector3.one * radius * 4f);   // never culled
+        return m;
+    }
+
+    Mesh VisorLens(Camera c)
+    {
+        if (vr || !c) return LensMesh(visorH, visorV, visorRadiusVR, visorCurve);
+        float fx = Mathf.Tan(c.fieldOfView * .5f * Mathf.Deg2Rad) * c.aspect * visorFillDesktop, fy = Mathf.Tan(c.fieldOfView * .5f * Mathf.Deg2Rad) * visorFillDesktop;
+        return LensMesh(visorH, visorV, Mathf.Max(.5f, c.nearClipPlane * 3f), visorCurve, fx, fy);
+    }
+
+    void HideVisorLayerFromCameras()   // only the private camera should see the flat HUD
+    {
+        foreach (var c in FindObjectsByType<Camera>(FindObjectsSortMode.None))
+            if (c != visorCam) c.cullingMask &= ~(1 << visorLayer);
+    }
+
+    void UpdateVisor()
+    {
+        if (!cam) { cam = Camera.main ? Camera.main.transform : null; if (!cam) return; }
+        if ((visorTick -= Time.unscaledDeltaTime) <= 0f)   // a few times a second: new HUD bits onto the private layer, other cameras kept off it
+        {
+            visorTick = .25f;
+            foreach (var t in canvasRT.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = visorLayer;
+            HideVisorLayerFromCameras();
+            var c = cam.GetComponent<Camera>();
+            if (!vr && c && (Mathf.Abs(c.fieldOfView - visorFov) > .5f || Mathf.Abs(c.aspect - visorAspect) > .01f))   // window resized or zoomed
+            {
+                visorFov = c.fieldOfView; visorAspect = c.aspect;
+                VisorAngles(c, out visorH, out visorV);
+                canvasRT.sizeDelta = new Vector2(1080f * visorH / visorV, 1080f); visorCam.aspect = visorH / visorV;
+                visorMesh.sharedMesh = VisorLens(c);
+            }
+        }
+        if (vr)   // turns and tilts with your head (never rolls), with a slight lag so it feels worn, not glued
+        {
+            var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
+            hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
+            visorTf.SetPositionAndRotation(cam.position, hudRot);
+        }
+        else visorTf.SetPositionAndRotation(cam.position, cam.rotation);
+
+        // the frame breathes softly and warms toward red when you're spotted (smooth, never flashing)
+        float t2 = Time.unscaledTime, danger = level == StealthLevel.Detected ? 1f : level == StealthLevel.Suspicious ? .45f : 0f;
+        var fc = Color.Lerp(gold, dangerColor, danger);
+        foreach (var part in frameParts) { var a = part.color.a; part.color = new Color(fc.r, fc.g, fc.b, a); }
+        if (crest) crest.color = new Color(fc.r, fc.g, fc.b, .55f + .15f * Mathf.Sin(t2 * 1.3f));
+        if (crestGlow) crestGlow.color = new Color(fc.r, fc.g, fc.b, .16f + .08f * Mathf.Sin(t2 * 1.3f));
+    }
+
+    RectTransform frameHolder;
+    Image Part(Vector2 corner, Vector2 pos, Vector2 size, float alpha, Sprite sp = null)
+    {
+        var r = Rect("Line", frameHolder, corner, pos, size); r.pivot = new Vector2(.5f, .5f);
+        var im = Img(r, sp, new Color(gold.r, gold.g, gold.b, alpha)); frameParts.Add(im); return im;
+    }
+
+    // Shardlight's visor frame: thin gold filigree with a shard crest, corner brackets and rune ticks along the sides
+    void BuildVisorFrame()
+    {
+        var holder = Rect("Visor Frame", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); holder.anchorMax = Vector2.one;
+        frameHolder = holder;
+        var diamond = Sdf(64, p => (Mathf.Abs(p.x) + Mathf.Abs(p.y)) * .7071f - 20f, 0);
+        var diamondLine = Sdf(64, p => Mathf.Abs((Mathf.Abs(p.x) + Mathf.Abs(p.y)) * .7071f - 18f) - 1.6f, 0);
+
+        // top: a long hairline that thickens toward a central shard crest
+        Part(new Vector2(.5f, 1f), new Vector2(-250f, -16f), new Vector2(380f, 1.5f), .35f);
+        Part(new Vector2(.5f, 1f), new Vector2(250f, -16f), new Vector2(380f, 1.5f), .35f);
+        Part(new Vector2(.5f, 1f), new Vector2(-82f, -16f), new Vector2(60f, 3f), .6f);
+        Part(new Vector2(.5f, 1f), new Vector2(82f, -16f), new Vector2(60f, 3f), .6f);
+        Part(new Vector2(.5f, 1f), new Vector2(-446f, -16f), Vector2.one * 9f, .55f, diamond);
+        Part(new Vector2(.5f, 1f), new Vector2(446f, -16f), Vector2.one * 9f, .55f, diamond);
+        var cg = Rect("Crest Glow", holder, new Vector2(.5f, 1f), new Vector2(0f, -16f), new Vector2(180f, 90f)); cg.pivot = new Vector2(.5f, .5f);
+        crestGlow = Img(cg, glowSprite, Color.clear);
+        crest = Part(new Vector2(.5f, 1f), new Vector2(0f, -16f), new Vector2(30f, 38f), .6f, diamondLine);
+        frameParts.Remove(crest);
+        Part(new Vector2(.5f, 1f), new Vector2(0f, -16f), Vector2.one * 10f, .85f, diamond);
+
+        // corner brackets, set in a little from the edge
+        const float arm = 84f, inset = 14f;
+        foreach (var c in new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) })
+        {
+            var dir = new Vector2(c.x == 0 ? 1 : -1, c.y == 0 ? 1 : -1);
+            Part(c, new Vector2(dir.x * (inset + arm * .5f), dir.y * inset), new Vector2(arm, 2f), .45f);
+            Part(c, new Vector2(dir.x * inset, dir.y * (inset + arm * .5f)), new Vector2(2f, arm), .45f);
+            Part(c, new Vector2(dir.x * (inset + 7f), dir.y * (inset + 7f)), Vector2.one * 7f, .55f, diamond);
+        }
+
+        // rune ticks down the left and right edges, like a gauge etched into the lens
+        for (int i = -4; i <= 4; i++)
+        {
+            float len = i == 0 ? 26f : (i % 2 == 0 ? 16f : 9f), a = i == 0 ? .5f : .28f;
+            Part(new Vector2(0f, .5f), new Vector2(inset + len * .5f, i * 22f), new Vector2(len, 1.5f), a);
+            Part(new Vector2(1f, .5f), new Vector2(-inset - len * .5f, i * 22f), new Vector2(len, 1.5f), a);
+        }
     }
 
     // ---------------------------------------------------------------- helpers

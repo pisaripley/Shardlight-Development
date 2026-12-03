@@ -10,63 +10,6 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
-/// Anything the player can use with the Interact button (E / gamepad X / right trigger).
-public interface IInteractable { string Prompt { get; } void Interact(); }
-
-/// Items the player is carrying (shards, scrolls, keys...). Shown in the inventory screen.
-public static class Inventory
-{
-    public class Item { public string id, name, description; public Sprite icon; }
-    public static readonly List<Item> Items = new List<Item>();
-    static string selectedId;
-    public static event Action<Item> SelectionChanged;
-    public static int SelectedIndex
-    {
-        get
-        {
-            if (Items.Count == 0) return -1;
-            int index = Items.FindIndex(i => i.id == selectedId);
-            return index >= 0 ? index : 0;
-        }
-    }
-    public static Item SelectedItem => SelectedIndex < 0 ? null : Items[SelectedIndex];
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void Reset0() { Items.Clear(); selectedId = null; SelectionChanged = null; iconCache.Clear(); }
-    public static void Clear() { Items.Clear(); selectedId = null; SelectionChanged?.Invoke(null); }
-    public static bool Has(string id) => Items.Exists(i => i.id == id);
-    public static void Select(int index)
-    {
-        if (index < 0 || index >= Items.Count || selectedId == Items[index].id) return;
-        selectedId = Items[index].id;
-        SelectionChanged?.Invoke(Items[index]);
-    }
-    public static void Cycle(int direction)
-    {
-        if (Items.Count == 0) return;
-        Select(((SelectedIndex + direction) % Items.Count + Items.Count) % Items.Count);
-    }
-    static readonly Dictionary<string, Sprite> iconCache = new Dictionary<string, Sprite>();
-    public static Sprite IconFor(string id, string name)
-    {
-        string text = ((id ?? "") + " " + (name ?? "")).ToLowerInvariant();
-        string key = "rune";
-        foreach (var candidate in new[] { "sword", "bow", "bomb", "torch", "key", "potion" })
-            if (text.Contains(candidate)) { key = candidate; break; }
-        if (!iconCache.TryGetValue(key, out var sprite) || !sprite)
-        {
-            sprite = Resources.Load<Sprite>("InventoryIcons/" + key);
-            iconCache[key] = sprite;
-        }
-        return sprite;
-    }
-    public static void Add(string id, string name, string description, bool announce = true, Sprite icon = null)
-    {
-        if (string.IsNullOrWhiteSpace(id) || Has(id)) return;
-        Items.Add(new Item { id = id, name = string.IsNullOrWhiteSpace(name) ? id : name, description = description ?? "", icon = icon ? icon : IconFor(id, name) });
-        if (Items.Count == 1) Select(0);
-        if (announce) ShardlightHUD.ShowHint("{" + name + "} added to your satchel", 3f);
-    }
-}
 /// Shardlight menus for VR + desktop: main menu, pause, settings, inventory, NPC dialogue, and the Interact prompt.
 /// One per scene. Tick "Is Main Menu" in your title scene. Esc/P or left Menu button = pause. Desktop Tab/I = quick selector; VR = look at left wrist.
 [DefaultExecutionOrder(-40)]
@@ -269,8 +212,9 @@ public class ShardlightMenus : MonoBehaviour
         switch (s)
         {
             case Screen.Main:
-                var m = Panel(new Vector2(0, -60), new Vector2(560, 590), "SHARDLIGHT", "Bring back the light of Veyra");
-                Button(m, "Begin", () => { Inventory.Clear(); ShardlightHUD.ResetProgress(); WantedSystem.Clear(); Load(firstScene, "ENTERING THE RUINS"); });   // fresh game
+                var m = Panel(new Vector2(0, -60), new Vector2(560, Story.HasSave ? 660 : 590), "SHARDLIGHT", "Bring back the light of Veyra");
+                if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the saved chapter / checkpoint
+                Button(m, Story.HasSave ? "New Game" : "Begin", Story.NewGame);   // fresh game from the first chapter
                 Button(m, "Settings", () => Show(Screen.Settings));
                 Button(m, "Controls", () => Show(Screen.Controls));
                 Button(m, "Quit", Quit);
@@ -282,7 +226,7 @@ public class ShardlightMenus : MonoBehaviour
                 Button(p, "Settings", () => Show(Screen.Settings));
                 Button(p, "Controls", () => Show(Screen.Controls));
                 Button(p, "Echo Trial (Audio Only)", () => Show(Screen.EchoBriefing));
-                Button(p, "Restart Area", () => Load(SceneManager.GetActiveScene().name, "RETURNING"));
+                Button(p, "Restart from Checkpoint", () => { Show(Screen.None); Story.Respawn(); });
                 Button(p, "Main Menu", () => Load(mainMenuScene, "LEAVING THE RUINS"));
                 break;
             case Screen.EchoBriefing:
@@ -524,6 +468,13 @@ public class ShardlightMenus : MonoBehaviour
         tex.Apply(); return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(.5f, .5f));
     }
 
+    /// Load a scene through the themed loading screen (used by Story). Falls back to a plain load without menus.
+    public static void LoadScene(string scene, string title)
+    {
+        if (Instance) Instance.Load(scene, title);
+        else SceneManager.LoadScene(scene);
+    }
+
     // loading screen: same night sky and shard, a gold progress line, and a tip
     string loadTitle = "LOADING";
     void Load(string scene, string title)
@@ -659,101 +610,4 @@ public class ShardlightMenus : MonoBehaviour
         if (overlay) t.fontMaterial.SetFloat("unity_GUIZTestMode", 8f);
         return t;
     }
-}
-
-/// Rebindable controls, saved per player. Desktop actions use a key; VR actions use a controller button.
-/// Other scripts ask here instead of reading keys directly: ShardlightKeys.Down("Jump"), Held("Sprint"), VRPath("Pray").
-public static class ShardlightKeys
-{
-    public static readonly (string name, Key key)[] DesktopActions =
-        { ("Jump", Key.Space), ("Sprint", Key.LeftShift), ("Pray", Key.R), ("Hold item", Key.F), ("Inventory", Key.Tab), ("Interact", Key.E), ("Controls", Key.H) };
-    public static readonly (string name, string button)[] VRActions = { ("Inventory", "Y"), ("Take out", "A"), ("Pray", "B") };
-    static readonly (string label, string path)[] buttons =
-    {
-        ("A", "<XRController>{RightHand}/primaryButton"), ("B", "<XRController>{RightHand}/secondaryButton"),
-        ("X", "<XRController>{LeftHand}/primaryButton"), ("Y", "<XRController>{LeftHand}/secondaryButton"),
-        ("Right stick click", "<XRController>{RightHand}/{Primary2DAxisClick}"), ("Left stick click", "<XRController>{LeftHand}/{Primary2DAxisClick}"),
-    };
-    static readonly Dictionary<string, Key> keyCache = new Dictionary<string, Key>();
-    static readonly Dictionary<string, string> vrCache = new Dictionary<string, string>();
-
-    public static Key Get(string action)
-    {
-        if (keyCache.TryGetValue(action, out var k)) return k;
-        var def = Array.Find(DesktopActions, a => a.name == action).key;
-        return keyCache[action] = (Key)PlayerPrefs.GetInt("key_" + action, (int)def);
-    }
-    public static void Set(string action, Key key) { PlayerPrefs.SetInt("key_" + action, (int)key); keyCache[action] = key; }
-    public static bool Down(string action) { var kb = Keyboard.current; var k = Get(action); return kb != null && k != Key.None && kb[k].wasPressedThisFrame; }
-    public static bool Held(string action) { var kb = Keyboard.current; var k = Get(action); return kb != null && k != Key.None && kb[k].isPressed; }
-    public static string Name(string action) { var k = Get(action); var kb = Keyboard.current; return kb != null && k != Key.None ? kb[k].displayName : k.ToString(); }
-
-    public static string VRName(string action)
-    {
-        if (vrCache.TryGetValue(action, out var n)) return n;
-        return vrCache[action] = PlayerPrefs.GetString("vr_" + action, Array.Find(VRActions, a => a.name == action).button);
-    }
-    /// The Input System path for a VR action's button, e.g. new InputAction("Pray", InputActionType.Button, ShardlightKeys.VRPath("Pray")).
-    public static string VRPath(string action) { var n = VRName(action); return Array.Find(buttons, b => b.label == n).path ?? buttons[0].path; }
-    public static void NextVR(string action)
-    {
-        int i = (Array.FindIndex(buttons, b => b.label == VRName(action)) + 1) % buttons.Length;
-        PlayerPrefs.SetString("vr_" + action, buttons[i].label); vrCache[action] = buttons[i].label;
-    }
-    public static void ResetAll()
-    {
-        foreach (var a in DesktopActions) PlayerPrefs.DeleteKey("key_" + a.name);
-        foreach (var a in VRActions) PlayerPrefs.DeleteKey("vr_" + a.name);
-        keyCache.Clear(); vrCache.Clear();
-    }
-}
-
-/// Screen narration (text to speech): reads menus, hints, objectives, dialogue and alerts aloud when it's turned on
-/// in Settings > Accessibility. Uses the system's own voice on Windows (editor + PC), macOS and Android/Quest.
-public static class Narrator
-{
-    public static bool On => PlayerPrefs.GetInt("narrate", 0) == 1;
-    static float Rate => PlayerPrefs.GetFloat("narrateRate", 1f);
-    static string last; static float lastTime;
-    public static void Say(string text)
-    {
-        if (!On || string.IsNullOrWhiteSpace(text)) return;
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"<[^>]+>|[\{\}\[\]]", "").Replace("\n", ". ").Trim();
-        if (text == last && Time.unscaledTime - lastTime < 1.5f) return;   // don't repeat the same line
-        last = text; lastTime = Time.unscaledTime;
-#if UNITY_ANDROID && !UNITY_EDITOR
-        Android(text);
-#elif UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-        Run("powershell", "-NoProfile -WindowStyle Hidden -Command \"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = " + Mathf.RoundToInt((Rate - 1f) * 6f) + "; $s.Speak('" + text.Replace("'", "''").Replace("\"", "") + "')\"");
-#elif UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-        Run("say", "-r " + Mathf.RoundToInt(185f * Rate) + " \"" + text.Replace("\"", "") + "\"");
-#endif
-    }
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
-    static System.Diagnostics.Process speaking;
-    static void Run(string exe, string args)
-    {
-        try
-        {
-            if (speaking != null && !speaking.HasExited) speaking.Kill();   // the newest line interrupts the old one
-            speaking = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { CreateNoWindow = true, UseShellExecute = false });
-        }
-        catch (Exception e) { Debug.LogWarning("[Narrator] " + e.Message); }
-    }
-#endif
-#if UNITY_ANDROID && !UNITY_EDITOR
-    static AndroidJavaObject tts; static volatile bool ready;
-    class Init : AndroidJavaProxy { public Init() : base("android.speech.tts.TextToSpeech$OnInitListener") { } void onInit(int status) { ready = status == 0; } }
-    static void Android(string text)
-    {
-        if (tts == null)
-        {
-            var activity = new AndroidJavaClass("com.unity3d.player.UnityPlayer").GetStatic<AndroidJavaObject>("currentActivity");
-            tts = new AndroidJavaObject("android.speech.tts.TextToSpeech", activity, new Init());
-        }
-        if (!ready) return;   // the voice takes a moment to start the first time
-        tts.Call<int>("setSpeechRate", Rate);
-        tts.Call<int>("speak", text, 0, new AndroidJavaObject("java.util.HashMap"));   // 0 = interrupt what's being said
-    }
-#endif
 }

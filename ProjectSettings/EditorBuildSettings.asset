@@ -20,6 +20,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/GAME SCENES/Climax Ancient Ruins.unity
     guid: 7ca69f4718a19724caab6eddb3bd1708
+  - enabled: 1
+    path: Assets/GAME SCENES/Prologue Castle.unity
+    guid: 1402eb027cb250340a0d8fd12f678d11
   m_configObjects:
     Unity.XR.Oculus.Settings: {fileID: 11400000, guid: bfa1182bd221b4ca89619141f66f1260, type: 2}
     Unity.XR.WindowsMR.Settings: {fileID: 11400000, guid: dc5a169419fa04987b057f65238cf3ba, type: 2}
