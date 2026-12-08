@@ -1,0 +1,73 @@
+# SHARDLIGHT CREDITS
+# Edit this file freely. The credits re-time themselves to the music, so adding lines just makes cards a bit quicker.
+#
+#   One card per line:        Role | Name, Name, Name
+#   A note instead of a name: Role | (We checked.)
+#   [Section] starts a new section (its name shows small above the cards).
+#   @2:30 at the start of a line pins that card to that moment in the song.
+#   Lines starting with # are ignored.
+#
+#   Special sections: [intro] plays over the opening piano, [hook] lands with the vocals, [end] closes it out.
+
+[intro]
+title | SHARDLIGHT
+subtitle | Bring back the light of Veyra
+studio | A Sous Chef Games production
+by | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+
+[Direction]
+Game Directors | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Producers | Jonathan Bergeron, Seth Goodman, Keith Gutierrez, Pisa Ripley
+Creative Leads | Keith Gutierrez, Pisa Ripley, Jonathan Bergeron, Seth Goodman
+Story & World of Veyra | Seth Goodman, Pisa Ripley, Keith Gutierrez, Jonathan Bergeron
+
+[Software]
+Lead Programmers | Pisa Ripley, Jonathan Bergeron
+Game Scripting | Jonathan Bergeron, Pisa Ripley
+VR Interaction & Systems | Pisa Ripley, Jonathan Bergeron
+Golem AI | Jonathan Bergeron, Pisa Ripley
+Menus, HUD & Loading Screens | Pisa Ripley, Jonathan Bergeron
+Bug Creation | Pisa Ripley, Jonathan Bergeron
+Bug Removal | Jonathan Bergeron, Pisa Ripley
+Additional Programming | Keith Gutierrez, Seth Goodman
+
+[Art & Design]
+Art Direction | Keith Gutierrez, Seth Goodman
+Environment Art | Seth Goodman, Keith Gutierrez
+Characters & Rigging | Keith Gutierrez, Seth Goodman
+Animation & Articulation | Seth Goodman, Keith Gutierrez
+Level Design | Keith Gutierrez, Seth Goodman, Pisa Ripley, Jonathan Bergeron
+Golem Dance Choreography | Seth Goodman, Keith Gutierrez
+Additional Art | Pisa Ripley, Jonathan Bergeron
+
+[Sound]
+Sound Design | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Keeper of the Wanted Sound | Pisa Ripley
+
+[Testing]
+VR Testing | Jonathan Bergeron, Seth Goodman, Keith Gutierrez, Pisa Ripley
+Walked Into Real Walls While Testing | Keith Gutierrez, Seth Goodman, Jonathan Bergeron, Pisa Ripley
+Merge Conflicts | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Merge Conflict Survivors | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+
+[The Cast]
+Casting Director | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Stunt Doubles | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Stunt Doubles' Doubles | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Catering | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Legal Department | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Extras (Crowd Scene) | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron, Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron, Pisa Ripley, Keith Gutierrez
+Everyone Else | (We checked. It's just us.)
+Additional Names | Pisa Ripley (again), Keith Gutierrez (again), Seth Goodman (again), Jonathan Bergeron (again)
+Head Chefs at Sous Chef Games | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Microwave Operator | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+
+[hook]
+@2:24.2 Throw your ones up for | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+@2:30 Special Thanks | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+@2:34.6 For putting up with | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+@2:41.1 And | (you, for playing.)
+
+[end]
+SHARDLIGHT | (Thank you for playing.)
+Pisa Ripley, Keith Gutierrez, Seth Goodman and Jonathan Bergeron | (will return.)

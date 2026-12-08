@@ -25,6 +25,11 @@ public class ShardlightMenus : MonoBehaviour
     public Color gold = new Color(1f, .82f, .42f), panel = new Color(.08f, .07f, .09f, .94f), textColor = new Color(.97f, .94f, .87f);
     [Header("VR")]
     public float vrDistance = 1.3f, vrScale = .0011f;
+    [Tooltip("VR: if you turn away from an open menu, it glides back in front of you after this many seconds.")] public float vrRecenterAfter = .8f;
+    [Header("Loading art")]
+    [Tooltip("Pictures shown while a scene loads. Also loads every picture in Assets/Resources/LoadingArt automatically.")]
+    public Sprite[] loadingArt;
+    [Tooltip("Seconds each picture stays up (with a slow drift and a soft crossfade).")] [Range(10f, 15f)] public float artSeconds = 12f;
     [Header("Inventory testing")]
     [Tooltip("Add example inventory items in Editor Play Mode. Ignored in builds.")]
     public bool exampleInventoryInEditor = true;
@@ -48,8 +53,15 @@ public class ShardlightMenus : MonoBehaviour
     IInteractable focus;
     NPCDialogue npc; int line; float typed;
     // theme (shared by main menu, pause and loading): night backdrop, glowing shard emblem, drifting motes of light
-    static Sprite diamond, glowDot;
-    readonly List<RectTransform> motes = new List<RectTransform>(); Image emblemHalo, loadFill;
+    static Sprite diamond, glowDot, facet, ruinsSprite, beamSprite, sideShade, bottomShade;
+    // menu items: text only, lit by light (no boxes). Animated in AnimateTheme.
+    class Item { public Button b; public TextMeshProUGUI t; public Image line, l, r; public bool lit; public float k; public float baseSpacing; }
+    readonly List<Item> items = new List<Item>();
+    InputAction navStick, navSubmit; bool stickHeld; float awayTime;   // VR: thumbstick + A/trigger navigation, menu follows you back
+    Image artA, artB; TextMeshProUGUI artTitle; Image loadShard;      // loading slideshow
+    class Glass { public RectTransform rt; public Image img, glint; public float speed, spin, tumble, phase, depth; }
+    readonly List<Glass> glass = new List<Glass>(); static Sprite[] glassSprites; static Sprite glintSprite;
+    readonly List<RectTransform> motes = new List<RectTransform>(); Image emblemHalo;
     string waiting; TextMeshProUGUI waitingLabel;   // controls rebinding
     static bool Sub(Screen x) => x == Screen.Settings || x == Screen.Controls || x == Screen.Keys || x == Screen.Access;
     static readonly string[] Tips =
@@ -64,7 +76,7 @@ public class ShardlightMenus : MonoBehaviour
 
     // ---------------------------------------------------------------- setup
     void Awake() { if (Instance && Instance != this) { enabled = false; return; } Instance = this; }
-    void OnDestroy() { pauseIn?.Dispose(); invIn?.Dispose(); interactIn?.Dispose(); if (Instance == this) { Instance = null; Time.timeScale = 1f; } }
+    void OnDestroy() { pauseIn?.Dispose(); invIn?.Dispose(); interactIn?.Dispose(); navStick?.Dispose(); navSubmit?.Dispose(); if (Instance == this) { Instance = null; Time.timeScale = 1f; } }
 
     void Start()
     {
@@ -90,6 +102,7 @@ public class ShardlightMenus : MonoBehaviour
         go.transform.SetParent(transform, false);
         canvas = go.GetComponent<Canvas>();
         root = (RectTransform)go.transform;
+        go.layer = 5;   // UI layer: everything built under it inherits it
         if (vr)
         {
             canvas.renderMode = RenderMode.WorldSpace;
@@ -135,12 +148,14 @@ public class ShardlightMenus : MonoBehaviour
     void Update()
     {
         AnimateTheme();
+        if (ShardlightCredits.Playing) return;   // the credits handle their own input (hold Esc / B to skip)
         if (soundscape && soundscape.InTrial)   // Echo Trial running: it handles its own input
         {
             if (soundscape.Tick(pauseIn.WasPressedThisFrame(), interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
             return;
         }
         if (waiting != null) { CaptureKey(); return; }
+        if (vr && screen != Screen.None) VrMenu();
         if (pauseIn.WasPressedThisFrame())
         {
             if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
@@ -183,13 +198,47 @@ public class ShardlightMenus : MonoBehaviour
         if (focus != null && (interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) { ShardlightHUD.PlayChime(7); focus.Interact(); }
     }
 
+    // VR: thumbstick up/down moves between options, A chooses (the laser and trigger work too).
+    // If you turn away from an open menu, it glides back in front of you.
+    void VrMenu()
+    {
+        if (navStick == null)
+        {
+            navStick = new InputAction("Menu stick", InputActionType.PassThrough, "<XRController>{RightHand}/{Primary2DAxis}"); navStick.AddBinding("<XRController>{LeftHand}/{Primary2DAxis}"); navStick.Enable();
+            navSubmit = new InputAction("Menu choose", InputActionType.Button, "<XRController>{RightHand}/{PrimaryButton}"); navSubmit.Enable();
+        }
+        if (screen != Screen.Dialogue && screen != Screen.Loading && items.Count > 0 && EventSystem.current)
+        {
+            float y = navStick.ReadValue<Vector2>().y;
+            int at = items.FindIndex(x => x.b && x.b.gameObject == EventSystem.current.currentSelectedGameObject);
+            if (Mathf.Abs(y) > .7f && !stickHeld)
+            {
+                stickHeld = true;
+                int next = at < 0 ? 0 : Mathf.Clamp(at + (y < 0 ? 1 : -1), 0, items.Count - 1);
+                EventSystem.current.SetSelectedGameObject(items[next].b.gameObject);
+            }
+            else if (Mathf.Abs(y) < .3f) stickHeld = false;
+            if (navSubmit.WasPressedThisFrame() && at >= 0 && items[at].b) items[at].b.onClick.Invoke();
+        }
+        var cam = Camera.main ? Camera.main.transform : null; if (!cam) return;
+        var flat = Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized; if (flat.sqrMagnitude < .01f) return;
+        float away = Vector3.Angle(flat, Vector3.ProjectOnPlane(root.forward, Vector3.up));
+        awayTime = away > 55f ? awayTime + Time.unscaledDeltaTime : (away < 8f ? 0f : awayTime);
+        if (awayTime > vrRecenterAfter)
+        {
+            float scale = Mathf.Max(.001f, Mathf.Abs(cam.lossyScale.x)), k = 1f - Mathf.Exp(-5f * Time.unscaledDeltaTime);
+            root.position = Vector3.Lerp(root.position, cam.position + flat * vrDistance * scale + Vector3.down * (.1f * scale), k);
+            root.rotation = Quaternion.Slerp(root.rotation, Quaternion.LookRotation(flat), k);
+        }
+    }
+
     // ---------------------------------------------------------------- screens
     void Show(Screen s)
     {
         if (Sub(s)) back = Sub(screen) ? back : screen;
         screen = s;
         if (page) Destroy(page.gameObject);
-        motes.Clear(); emblemHalo = null;
+        motes.Clear(); emblemHalo = null; items.Clear(); glass.Clear(); artA = artB = loadShard = null; artTitle = null;
         bool open = s != Screen.None;
         Time.timeScale = open ? 0f : 1f;                                       // world pauses behind menus and dialogue
         if (desktopPlayer) desktopPlayer.enabled = !open;                      // frees the mouse for clicking
@@ -206,28 +255,48 @@ public class ShardlightMenus : MonoBehaviour
 
         page = Rect("Page", root);
         page.anchorMin = Vector2.zero; page.anchorMax = Vector2.one; page.offsetMin = page.offsetMax = Vector2.zero;
-        if (s == Screen.Main || s == Screen.Loading) Backdrop(1f, true);       // the same night sky + shard ties every menu together
-        else if (s != Screen.Dialogue) Backdrop(vr ? .85f : .7f, s == Screen.Pause);
+        if (s == Screen.Main) GlassBackdrop();                                 // night sky with shards of glass slowly falling, catching the light
+        else if (s == Screen.Pause) SideBackdrop();                            // dark on the left, the paused world visible on the right
+        else if (s != Screen.Dialogue && s != Screen.Loading) Backdrop(vr ? .9f : .8f, false, false);
 
         switch (s)
         {
             case Screen.Main:
-                var m = Panel(new Vector2(0, -60), new Vector2(560, Story.HasSave ? 660 : 590), "SHARDLIGHT", "Bring back the light of Veyra");
+                Title(page, "SHARDLIGHT", "Bring back the light of Veyra", new Vector2(0, 125), 64);
+                var m = List(page, new Vector2(0, 10), 520, true);
                 if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the saved chapter / checkpoint
                 Button(m, Story.HasSave ? "New Game" : "Begin", Story.NewGame);   // fresh game from the first chapter
                 Button(m, "Settings", () => Show(Screen.Settings));
                 Button(m, "Controls", () => Show(Screen.Controls));
+                Button(m, "Credits", () => ShardlightCredits.Play(() => Show(Screen.Main), () => Show(Screen.None)));   // menu stays underneath until the credits cover it, and is back before they fade
                 Button(m, "Quit", Quit);
+                int saved = 0; foreach (var n in PlayerPrefs.GetString("story.shards", "").Split(',')) if (n.Length > 0) saved++;
+                Sockets(page, new Vector2(0, -398), Mathf.Min(saved, 3), saved + " of 3 shards restored");
                 break;
             case Screen.Pause:
-                var p = Panel(new Vector2(0, -50), new Vector2(580, 750), "PAUSED", "The ruins wait for you");
+                int ch = Story.Chapter;
+                string where = ch >= 0 ? "Chapter " + (ch + 1) + "  \u00b7  " + Story.Titles[Mathf.Min(ch, Story.Titles.Length - 1)].ToLowerInvariant() : SceneManager.GetActiveScene().name;
+                float cx = vr ? -380f : -560f;   // the menu runs down the left; the paused world stays visible on the right
+                var head = Rect("Heading", page, new Vector2(cx, 330), new Vector2(560, 120));
+                var em = Img(Rect("Emblem", head, new Vector2(-240, 0), new Vector2(44, 76)), Color.white); em.sprite = Facet(); em.raycastTarget = false;
+                var ph = Label(head, "PAUSED", 46, gold, TextAlignmentOptions.Left, FontStyles.Bold); ph.characterSpacing = 16; Place(ph.rectTransform, new Vector2(40, 18), new Vector2(480, 56));
+                var pw = Label(head, Cap(where), 20, textColor * .8f, TextAlignmentOptions.Left); Place(pw.rectTransform, new Vector2(40, -28), new Vector2(480, 30));
+                Place(Img(Rect("Rule", page), new Color(gold.r, gold.g, gold.b, .35f)).rectTransform, new Vector2(cx, 258), new Vector2(560, 2));
+                var obj = CurrentObjective();
+                if (obj != null)
+                {
+                    var oh = Label(page, "CURRENT OBJECTIVE", 14, textColor * .55f, TextAlignmentOptions.Left); oh.characterSpacing = 6; Place(oh.rectTransform, new Vector2(cx, 225), new Vector2(560, 24));
+                    var ot = Label(page, obj, 22, textColor, TextAlignmentOptions.Left); Place(ot.rectTransform, new Vector2(cx, 188), new Vector2(560, 56));
+                }
+                var p = List(page, new Vector2(cx + 20f, 135), 520, false);
                 Button(p, "Resume", () => Show(Screen.None));
-                Button(p, "Satchel (Inventory)", () => { Show(Screen.None); if (vr) ShardlightHUD.ShowHint("Hold your {left wrist} steady and look at the watch. Touch it with your right fingertip and slide to browse."); else wristInventory.ToggleDesktop(); });
+                Button(p, "Satchel", () => { Show(Screen.None); if (vr) ShardlightHUD.ShowHint("Your gear is on your body: {bow} over your right shoulder, {sword} left hip, {torch} right hip, {bombs} and {potions} on your belt, {keys} in your chest pouch. Reach and squeeze grip.", 6f); else wristInventory.ToggleDesktop(); });
                 Button(p, "Settings", () => Show(Screen.Settings));
                 Button(p, "Controls", () => Show(Screen.Controls));
-                Button(p, "Echo Trial (Audio Only)", () => Show(Screen.EchoBriefing));
+                Button(p, "Echo Trial", () => Show(Screen.EchoBriefing));
                 Button(p, "Restart from Checkpoint", () => { Show(Screen.None); Story.Respawn(); });
                 Button(p, "Main Menu", () => Load(mainMenuScene, "LEAVING THE RUINS"));
+                Sockets(page, new Vector2(cx - 180f, -372), Mathf.Min(ShardlightHUD.ShardsCollected, 3), "Shards");
                 break;
             case Screen.EchoBriefing:
                 var trial = Panel(Vector2.zero, new Vector2(760, 690), "ECHO TRIAL", "Tune three relays to restore the light");
@@ -259,18 +328,18 @@ public class ShardlightMenus : MonoBehaviour
                     var row = cols.gameObject.AddComponent<HorizontalLayoutGroup>(); row.spacing = 40; row.childControlWidth = row.childControlHeight = true; row.childForceExpandWidth = true;
                     Label(cols, Keys("CONTROLLERS",
                         "Walk", "Left stick (where you look)", "Turn", "Right stick", "Teleport", "Aim left controller at the floor, click left stick",
-                        "Climb", "Squeeze grip on a wall and pull", "Inventory", "Y opens; right stick chooses", "Take out", "A (again to put away)",
-                        "Use", "Right trigger: shoot, throw, drink", "Melee", "Just swing the controller", "Pray", "Hold B", "Interact", "Right trigger", "Menu", "Left menu button"), 19, textColor, TextAlignmentOptions.TopLeft);
+                        "Climb", "Squeeze grip on a wall and pull", "Items", "Reach to a holster on your body, squeeze grip", "Put away", "Let go at the same spot",
+                        "Bow", "Grip the string with your other hand, pull, let go", "Throw", "Let go mid-swing (bombs light)", "Melee", "Just swing the controller", "Pray", "Hold B", "Interact", "Right trigger", "Menu", "Left menu button"), 19, textColor, TextAlignmentOptions.TopLeft);
                     Label(cols, Keys("HANDS",
                         "Walk", "Right pinch, then drag like a joystick", "Turn", "Turn your body", "Climb", "Make a fist on a wall and pull",
-                        "Items", "Look at your left wrist, right pinch + slide", "Take out", "Pinch the item and pull it away", "Bow", "Pinch the string, pull back, let go",
+                        "Items", "Reach to a holster on your body, pinch or make a fist", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
                         "Pray", "Press your palms together at your chest", "Start", "Raise one fist up, the other down"), 19, textColor, TextAlignmentOptions.TopLeft);
                 }
                 else
                     Label(ct, Keys(null,
                         "Move", "W A S D", "Look", "Mouse", "Sprint", ShardlightKeys.Name("Sprint") + " (uses stamina)", "Jump", ShardlightKeys.Name("Jump"),
                         "Climb", "Walk into a wall and hold W; " + ShardlightKeys.Name("Jump") + " leaps, S climbs down",
-                        "Inventory", ShardlightKeys.Name("Inventory") + ", then mouse wheel to choose", "Hold item", ShardlightKeys.Name("Hold item"), "Use", "Left click: swing, shoot, throw, drink", "Aim", "Right click (bow and bombs)",
+                        "Items", "1-6 or mouse wheel (" + ShardlightKeys.Name("Inventory") + " keeps the bar up)", "Put away", ShardlightKeys.Name("Hold item") + " or the same number", "Use", "Left click: swing, shoot, throw, drink", "Aim", "Right click (bow and bombs)",
                         "Pray", ShardlightKeys.Name("Pray") + " (move to stand)", "Interact", ShardlightKeys.Name("Interact"), "Pause", "Esc or P", "Controls", ShardlightKeys.Name("Controls")), 21, textColor, TextAlignmentOptions.TopLeft);
                 Button(ct, "Customize controls", () => Show(Screen.Keys));
                 Button(ct, "Back", () => Show(back));
@@ -309,12 +378,18 @@ public class ShardlightMenus : MonoBehaviour
                 Toggle(ac, "Large menu text", "On", "Off", "bigText", 0);
                 Button(ac, "Back", () => Show(Screen.Settings));
                 break;
-            case Screen.Loading:
-                var lt = Label(page, loadTitle, 46, gold, TextAlignmentOptions.Center, FontStyles.Bold); lt.characterSpacing = 14; Place(lt.rectTransform, new Vector2(0, 60), new Vector2(1100, 70));
-                var track = Img(Rect("Track", page), new Color(1, 1, 1, .12f)); Place(track.rectTransform, new Vector2(0, -10), new Vector2(620, 6));
-                loadFill = Img(Rect("Fill", track.transform), gold); var fr = loadFill.rectTransform; fr.anchorMin = fr.anchorMax = fr.pivot = new Vector2(0, .5f); fr.anchoredPosition = Vector2.zero; fr.sizeDelta = new Vector2(0, 6);
+            case Screen.Loading:   // full-bleed art, crossfading every artSeconds; a breathing shard says "still loading" (no bar)
+                Img(page, Color.black);
+                artA = Img(Rect("Art A", page), Color.clear); artA.raycastTarget = false;
+                artB = Img(Rect("Art B", page), Color.clear); artB.raycastTarget = false;
+                int pics = Art().Count;
+                Debug.Log(pics > 0 ? $"Loading screen: {pics} picture(s) found." : "Loading screen: no pictures found. Put images in Assets/Resources/LoadingArt (or drag them into Loading Art on the menus object). Showing falling glass instead.");
+                if (pics == 0) GlassBackdrop();
+                var shade = Img(Rect("Shade", page), Color.white); shade.sprite = BottomShade(); shade.raycastTarget = false; Stretch(shade.rectTransform);
+                artTitle = Label(page, loadTitle, 34, gold, TextAlignmentOptions.BottomLeft, FontStyles.Bold); artTitle.characterSpacing = 12; Place(artTitle.rectTransform, new Vector2(-150, -330), new Vector2(1000, 50));
                 string tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
-                var tl = Label(page, tip, 22, textColor * .8f, TextAlignmentOptions.Center, FontStyles.Italic); Place(tl.rectTransform, new Vector2(0, -90), new Vector2(1000, 80));
+                var tl = Label(page, tip, 19, textColor * .75f, TextAlignmentOptions.TopLeft, FontStyles.Italic); Place(tl.rectTransform, new Vector2(-150, -378), new Vector2(1000, 40));
+                loadShard = Img(Rect("Loading Shard", page), Color.white); loadShard.sprite = Facet(); loadShard.raycastTarget = false; Place(loadShard.rectTransform, new Vector2(630, -360), new Vector2(26, 46));
                 Narrator.Say(loadTitle + ". " + tip);
                 break;
             case Screen.Settings:
@@ -340,7 +415,8 @@ public class ShardlightMenus : MonoBehaviour
                 ShowLine(line);
                 break;
         }
-        ShardlightHUD.PlayChime(7);
+        if (items.Count > 0 && EventSystem.current) EventSystem.current.SetSelectedGameObject(items[0].b.gameObject);   // stick / keys / gamepad start on the first option
+        if (s != Screen.Loading) ShardlightHUD.PlayChime(7);
     }
 
     // ---------------------------------------------------------------- dialogue
@@ -431,20 +507,126 @@ public class ShardlightMenus : MonoBehaviour
     }
 
     // ---------------------------------------------------------------- theme: night sky, shard emblem, motes of light
-    void Backdrop(float darkness, bool emblem)
+    void Backdrop(float darkness, bool emblem, bool ruins)
     {
-        Img(page, new Color(.03f, .03f, .06f, darkness));
-        var glow = Img(Rect("Glow", page), new Color(gold.r, gold.g, gold.b, .12f)); glow.sprite = Glow(); glow.raycastTarget = false; Place(glow.rectTransform, new Vector2(0, 120), new Vector2(1500, 1100));
-        for (int i = 0; i < 18; i++)   // drifting motes of shard light
+        Stretch(Img(Rect("Night", page), new Color(.025f, .027f, .045f, darkness)).rectTransform);
+        var glow = Img(Rect("Glow", page), new Color(gold.r, gold.g, gold.b, .10f)); glow.sprite = Glow(); glow.raycastTarget = false; Place(glow.rectTransform, new Vector2(0, 230), new Vector2(1300, 1000));
+        if (ruins)   // broken towers and arches on the horizon, only their tops catching the light
+        {
+            var r = Img(Rect("Ruins", page), Color.white); r.sprite = Ruins(); r.raycastTarget = false;
+            var rt = r.rectTransform; rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(1, 0); rt.pivot = new Vector2(.5f, 0); rt.anchoredPosition = Vector2.zero; rt.sizeDelta = new Vector2(0, 330);
+        }
+        Motes(22, 720f, 470f);
+        if (!emblem) return;
+        var beam = Img(Rect("Beam", page), new Color(1f, .85f, .55f, .5f)); beam.sprite = Beam(); beam.raycastTarget = false; Place(beam.rectTransform, new Vector2(0, 390), new Vector2(120, 340));
+        var halo = Img(Rect("Halo", page), new Color(1f, .85f, .55f, .45f)); halo.sprite = Glow(); halo.raycastTarget = false; Place(halo.rectTransform, new Vector2(0, 280), new Vector2(300, 300)); emblemHalo = halo;
+        var shard = Img(Rect("Emblem", page), Color.white); shard.sprite = Facet(); shard.raycastTarget = false; Place(shard.rectTransform, new Vector2(0, 280), new Vector2(64, 132));
+    }
+    // Shards of glass falling slowly through the dark. Each one tumbles, so it catches the light as it turns toward you:
+    // a soft brighten and a small warm glint, never a flash. Three depths: far ones small, dim and slow.
+    void GlassBackdrop()
+    {
+        Stretch(Img(Rect("Night", page), new Color(.02f, .022f, .04f, 1f)).rectTransform);
+        var glow = Img(Rect("Glow", page), new Color(.75f, .82f, 1f, .06f)); glow.sprite = Glow(); glow.raycastTarget = false; Place(glow.rectTransform, new Vector2(0, 120), new Vector2(1500, 1100));
+        var sprites = GlassSprites();
+        for (int i = 0; i < 30; i++)
+        {
+            float depth = i < 12 ? .35f : i < 24 ? .65f : 1f;                  // far, middle, near
+            var rt = Rect("Glass", page); rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+            float size = UnityEngine.Random.Range(28f, 62f) * (.45f + depth);
+            rt.sizeDelta = new Vector2(size, size * UnityEngine.Random.Range(1.1f, 1.8f));
+            rt.anchoredPosition = new Vector2(UnityEngine.Random.Range(-720f, 720f), UnityEngine.Random.Range(-520f, 520f));
+            rt.localRotation = Quaternion.Euler(0, 0, UnityEngine.Random.Range(0f, 360f));
+            var img = Img(rt, Color.white); img.sprite = sprites[i % sprites.Length]; img.raycastTarget = false;
+            var gl = Img(Rect("Glint", rt), Color.clear); gl.sprite = Glint(); gl.raycastTarget = false; Place(gl.rectTransform, new Vector2(size * .15f, size * .25f), Vector2.one * size * .9f);
+            glass.Add(new Glass { rt = rt, img = img, glint = gl, depth = depth, speed = UnityEngine.Random.Range(14f, 30f) * (.4f + depth), spin = UnityEngine.Random.Range(-14f, 14f), tumble = UnityEngine.Random.Range(.25f, .6f), phase = UnityEngine.Random.Range(0f, 6.3f) });
+        }
+        foreach (var g in glass) if (g.depth >= 1f) g.rt.SetAsLastSibling();   // near shards in front
+    }
+    static Sprite[] GlassSprites()
+    {
+        if (glassSprites != null) return glassSprites;
+        var rnd = new System.Random(11); glassSprites = new Sprite[5];
+        for (int k = 0; k < glassSprites.Length; k++)
+        {
+            int n = 3 + k % 3; var pts = new Vector2[n];                      // a jagged 3-5 sided shard
+            for (int i = 0; i < n; i++) { float a = (i + (float)rnd.NextDouble() * .6f) / n * Mathf.PI * 2f; float r = .55f + (float)rnd.NextDouble() * .4f; pts[i] = new Vector2(Mathf.Cos(a) * r * .7f, Mathf.Sin(a) * r); }
+            const int sz = 96; var tex = new Texture2D(sz, sz) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < sz; y++) for (int x = 0; x < sz; x++)
+            {
+                var p = new Vector2((x + .5f) / sz * 2f - 1f, (y + .5f) / sz * 2f - 1f);
+                float edge = 9f; bool inside = true;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2 a = pts[i], b = pts[(i + 1) % n], ab = b - a; float cross = ab.x * (p.y - a.y) - ab.y * (p.x - a.x);
+                    if (cross < 0f) inside = false;
+                    float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude); edge = Mathf.Min(edge, (a + ab * t - p).magnitude);
+                }
+                float body = inside ? .10f + .16f * Mathf.Clamp01(.5f + .5f * (p.y - p.x)) : 0f;          // clear glass, a faint sheen across it
+                float rim = inside ? Mathf.Clamp01(1f - edge * 26f) * .85f : 0f;                          // bright edges, like cut glass
+                float streak = inside ? Mathf.Clamp01(1f - Mathf.Abs(p.x + p.y * .6f - .15f) * 9f) * .35f : 0f;   // one reflected streak
+                tex.SetPixel(x, y, new Color(.86f, .93f, 1f, Mathf.Clamp01(body + rim + streak)));
+            }
+            tex.Apply(); glassSprites[k] = Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(.5f, .5f));
+        }
+        return glassSprites;
+    }
+    static Sprite Glint() => glintSprite ? glintSprite : glintSprite = Shape((u, v) =>   // a soft four-point sparkle
+        Mathf.Clamp01(Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v)), 4f) + Mathf.Clamp01(1f - Mathf.Abs(u) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(v)) * .5f + Mathf.Clamp01(1f - Mathf.Abs(v) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(u)) * .5f));
+
+    void SideBackdrop()   // pause: dark down the left for the menu, the frozen world still visible on the right
+    {
+        var shade = Img(Rect("Side Shade", page), Color.white); shade.sprite = SideShade(); Stretch(shade.rectTransform);
+        Motes(14, 600f, 470f, vr ? -380f : -560f);
+    }
+    void Motes(int n, float w, float h, float x0 = 0f)   // drifting motes of shard light
+    {
+        for (int i = 0; i < n; i++)
         {
             var m = Rect("Mote", page); var im = Img(m, Color.clear); im.sprite = Diamond(); im.raycastTarget = false;
-            float sz = UnityEngine.Random.Range(5f, 12f); Place(m, new Vector2(UnityEngine.Random.Range(-680f, 680f), UnityEngine.Random.Range(-480f, 480f)), new Vector2(sz, sz * 1.5f));
+            float sz = UnityEngine.Random.Range(4f, 9f); Place(m, new Vector2(x0 + UnityEngine.Random.Range(-w, w) * (x0 != 0f ? .45f : 1f), UnityEngine.Random.Range(-h, h)), new Vector2(sz, sz * 1.6f));
             motes.Add(m);
         }
-        if (!emblem) return;
-        var halo = Img(Rect("Halo", page), new Color(1f, .9f, .6f, .35f)); halo.sprite = Glow(); halo.raycastTarget = false; Place(halo.rectTransform, new Vector2(0, 345), new Vector2(320, 320)); emblemHalo = halo;
-        var shard = Img(Rect("Emblem", page), gold); shard.sprite = Diamond(); shard.raycastTarget = false; Place(shard.rectTransform, new Vector2(0, 345), new Vector2(62, 110));
-        var core = Img(Rect("Core", page), new Color(1f, .97f, .85f)); core.sprite = Diamond(); core.raycastTarget = false; Place(core.rectTransform, new Vector2(0, 345), new Vector2(24, 50));
+    }
+    void Title(Transform parent, string title, string subtitle, Vector2 pos, float size)
+    {
+        var t = Label(parent, title, size, gold, TextAlignmentOptions.Center, FontStyles.Bold); t.characterSpacing = 22; Place(t.rectTransform, pos, new Vector2(1200, size * 1.3f));
+        var st = Label(parent, subtitle, 20, textColor * .75f, TextAlignmentOptions.Center); Place(st.rectTransform, pos + new Vector2(0, -size * .85f), new Vector2(1000, 32));
+        Narrator.Say(title + ". " + subtitle);
+    }
+    RectTransform List(Transform parent, Vector2 pos, float width, bool centred)   // a column of text options
+    {
+        var l = Rect("Options", parent, pos, new Vector2(width, 420));
+        var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
+        v.childAlignment = centred ? TextAnchor.UpperCenter : TextAnchor.UpperLeft;
+        if (!centred)   // a thin line of light down the left, with a notch per option
+        {
+            var line = Img(Rect("Light Line", l), new Color(gold.r, gold.g, gold.b, .22f)); line.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            var lr = line.rectTransform; lr.anchorMin = new Vector2(0, 0); lr.anchorMax = new Vector2(0, 1); lr.pivot = new Vector2(.5f, 1); lr.anchoredPosition = new Vector2(-26, 10); lr.sizeDelta = new Vector2(2, -20);
+        }
+        l.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        l.pivot = new Vector2(.5f, 1f);
+        return l;
+    }
+    void Sockets(Transform parent, Vector2 pos, int filled, string caption)   // Sight, Warmth, Echo: lit once restored
+    {
+        string[] names = { "SIGHT", "WARMTH", "ECHO" };
+        for (int i = 0; i < 3; i++)
+        {
+            var at = pos + new Vector2((i - 1) * 78f, 0);
+            bool on = i < filled;
+            if (on) { var h = Img(Rect("Socket Glow", parent), new Color(1f, .75f, .35f, .35f)); h.sprite = Glow(); h.raycastTarget = false; Place(h.rectTransform, at, new Vector2(80, 80)); }
+            var sh = Img(Rect("Socket", parent), on ? Color.white : new Color(.6f, .55f, .45f, .55f)); sh.sprite = on ? Facet() : ShardOutline(); sh.raycastTarget = false; Place(sh.rectTransform, at, new Vector2(22, 40));
+            var nl = Label(parent, names[i], 13, on ? gold : textColor * .45f, TextAlignmentOptions.Center); nl.characterSpacing = 4; Place(nl.rectTransform, at + new Vector2(0, -38), new Vector2(90, 20));
+        }
+        var cl = Label(parent, caption, 15, textColor * .5f, TextAlignmentOptions.Center); Place(cl.rectTransform, pos + new Vector2(0, -62), new Vector2(300, 22));
+    }
+    static string Cap(string s) { var w = s.Split(' '); for (int i = 0; i < w.Length; i++) if (w[i].Length > 2 || i == 0) w[i] = char.ToUpper(w[i][0]) + w[i].Substring(1); return string.Join(" ", w); }
+    static string CurrentObjective()
+    {
+        var h = ShardlightHUD.Instance; if (!h) return null;
+        var o = h.objectives.Find(x => !x.done && !x.optional) ?? h.objectives.Find(x => !x.done);
+        return o == null ? null : o.text.Replace("{", "").Replace("}", "");
     }
     void AnimateTheme()
     {
@@ -458,9 +640,82 @@ public class ShardlightMenus : MonoBehaviour
             m.GetComponent<Image>().color = new Color(gold.r, gold.g, gold.b, .25f + .25f * Mathf.Sin(t * 1.3f + i * 1.7f));
         }
         if (emblemHalo) emblemHalo.rectTransform.localScale = Vector3.one * (1f + .08f * Mathf.Sin(t * 1.6f));   // the shard breathes
+        foreach (var g in glass)   // falling, turning, catching the light
+        {
+            if (!g.rt) continue;
+            var pos = g.rt.anchoredPosition; pos.y -= g.speed * dt; pos.x += Mathf.Sin(t * .3f + g.phase) * 4f * dt;
+            if (pos.y < -560f) { pos.y = 560f; pos.x = UnityEngine.Random.Range(-720f, 720f); }
+            g.rt.anchoredPosition = pos;
+            g.rt.localRotation = Quaternion.Euler(0, 0, g.rt.localEulerAngles.z + g.spin * dt);
+            float face = Mathf.Cos(t * g.tumble + g.phase);                    // turning in depth: edge-on (0) to facing you (1)
+            g.rt.localScale = new Vector3(Mathf.Max(.08f, Mathf.Abs(face)), 1f, 1f);
+            float catchLight = Mathf.Pow(Mathf.Abs(face), 6f);                 // only near face-on does it reflect
+            float a = (.35f + .45f * g.depth) * (.55f + .45f * Mathf.Abs(face));
+            g.img.color = Color.Lerp(new Color(.8f, .88f, 1f, a), new Color(1f, .93f, .78f, Mathf.Min(1f, a + .3f)), catchLight);
+            g.glint.color = new Color(1f, .9f, .7f, catchLight * .7f * g.depth);
+        }
+        foreach (var it in items)   // options light up smoothly (no flashing)
+        {
+            if (!it.t) continue;
+            it.k = Mathf.MoveTowards(it.k, it.lit ? 1f : 0f, dt * 7f);
+            float k = Mathf.SmoothStep(0f, 1f, it.k);
+            it.t.color = Color.Lerp(textColor * .62f, new Color(1f, .9f, .68f), k); it.t.characterSpacing = it.baseSpacing + 2f * k;
+            bool left = it.t.alignment == TextAlignmentOptions.Left;
+            float w = Mathf.Min(it.t.preferredWidth, it.t.rectTransform.rect.width);
+            it.line.color = new Color(gold.r, gold.g, gold.b, .75f * k); it.line.rectTransform.sizeDelta = new Vector2((w + 24f) * k, 1.5f);
+            if (left) it.line.rectTransform.anchoredPosition = new Vector2(-12f, it.line.rectTransform.anchoredPosition.y);
+            if (it.l) { it.l.color = new Color(1, 1, 1, k); it.l.rectTransform.anchoredPosition = new Vector2(left ? -26f : -(w * .5f + 34f), 0); }
+            if (it.r) { it.r.color = new Color(1, 1, 1, k); it.r.rectTransform.anchoredPosition = new Vector2(w * .5f + 34f, 0); }
+        }
     }
     static Sprite Diamond() => diamond ? diamond : diamond = Shape((u, v) => Mathf.Clamp01((1f - Mathf.Abs(u) - Mathf.Abs(v)) * 12f));
     static Sprite Glow() => glowDot ? glowDot : glowDot = Shape((u, v) => Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v)), 2f));
+    static Sprite ShardOutline() => Shape((u, v) => { float d = Mathf.Abs(u) * 1.8f + Mathf.Abs(v); return Mathf.Clamp01(1f - Mathf.Abs(d - .86f) * 14f); });
+    // the Shardlight crystal: four lit facets (light from the upper left) and a bright core
+    static Sprite Facet()
+    {
+        if (facet) return facet;
+        const int w = 64, h = 128; var tex = new Texture2D(w, h) { wrapMode = TextureWrapMode.Clamp };
+        Color lt = new Color(1f, .89f, .6f), mid = new Color(.93f, .71f, .33f), dk = new Color(.84f, .59f, .24f), dd = new Color(.67f, .44f, .16f), core = new Color(1f, .97f, .87f);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+        {
+            float u = (x + .5f) / w * 2f - 1f, v = (y + .5f) / h * 2f - 1f;   // v: -1 bottom, 1 top
+            float waist = .16f, halfW = v > waist ? (1f - v) / (1f - waist) : (v + 1f) / (1f + waist);
+            float inside = Mathf.Clamp01((halfW - Mathf.Abs(u)) * 40f);
+            Color c = v > waist ? (u < 0 ? lt : mid) : (u < 0 ? dk : dd);
+            if (Mathf.Abs(u) < .045f && v > -.4f) c = Color.Lerp(c, core, .8f);
+            c.a = inside; tex.SetPixel(x, y, c);
+        }
+        tex.Apply(); return facet = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(.5f, .5f));
+    }
+    // ruins on the horizon: towers with battlements and broken arches, dark with lit tops
+    static Sprite Ruins()
+    {
+        if (ruinsSprite) return ruinsSprite;
+        const int w = 1024, h = 220; var tex = new Texture2D(w, h) { wrapMode = TextureWrapMode.Clamp };
+        var height = new float[w]; var rnd = new System.Random(5);
+        for (int x = 0; x < w; x++) height[x] = 20f;
+        int[][] towers = { new[] { 40, 70, 120, 1 }, new[] { 125, 60, 70, 0 }, new[] { 175, 80, 180, 1 }, new[] { 285, 70, 90, 0 }, new[] { 340, 60, 150, 1 }, new[] { 430, 50, 50, 0 },
+                           new[] { 600, 60, 60, 0 }, new[] { 680, 75, 170, 1 }, new[] { 770, 70, 100, 0 }, new[] { 840, 80, 200, 1 }, new[] { 945, 70, 80, 0 }, new[] { 985, 39, 140, 1 } };
+        foreach (var t in towers) for (int x = t[0]; x < Mathf.Min(w, t[0] + t[1]); x++) height[x] = Mathf.Max(height[x], t[2] + (t[3] == 1 && ((x - t[0]) / 9) % 2 == 0 ? 12f : 0f));
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+        {
+            bool solid = y < height[x];
+            foreach (var ax in new[] { 230, 725 }) { float dx = (x - ax) / 46f, dy = (y - 70f) / 60f; if (dx * dx + dy * dy < 1f && y > 20 || (Mathf.Abs(x - ax) < 46 && y > 20 && y < 70)) solid = false; }   // arch openings
+            bool top = solid && y + 1 >= height[x] - 1;
+            tex.SetPixel(x, y, solid ? (top ? new Color(1f, .78f, .45f, .55f) : new Color(.065f, .066f, .09f, 1f)) : Color.clear);
+        }
+        tex.Apply(); return ruinsSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(.5f, 0f));
+    }
+    static Sprite Beam() => beamSprite ? beamSprite : beamSprite = Shape((u, v) => Mathf.Clamp01(1f - Mathf.Abs(u) * (2.2f - v)) * Mathf.Clamp01((v + 1f) * .5f) * .5f);
+    static Sprite SideShade() => sideShade ? sideShade : sideShade = GradientSprite((u, v) => new Color(.02f, .022f, .035f, Mathf.Lerp(.94f, .35f, Mathf.SmoothStep(.25f, 1f, u))));
+    static Sprite BottomShade() => bottomShade ? bottomShade : bottomShade = GradientSprite((u, v) => new Color(0f, 0f, 0f, Mathf.Lerp(.85f, 0f, Mathf.SmoothStep(0f, .45f, v))));
+    static Sprite GradientSprite(Func<float, float, Color> c)   // u, v in 0..1
+    {
+        const int n = 64; var tex = new Texture2D(n, n) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) tex.SetPixel(x, y, c((x + .5f) / n, (y + .5f) / n));
+        tex.Apply(); return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(.5f, .5f));
+    }
     static Sprite Shape(Func<float, float, float> alpha)
     {
         const int n = 64; var tex = new Texture2D(n, n) { wrapMode = TextureWrapMode.Clamp };
@@ -484,13 +739,71 @@ public class ShardlightMenus : MonoBehaviour
     }
     System.Collections.IEnumerator Loading(string scene)
     {
-        var op = SceneManager.LoadSceneAsync(scene); op.allowSceneActivation = false;
-        for (float shown = 0f; op.progress < .9f || shown < 1.5f; shown += Time.unscaledDeltaTime)   // at least 1.5 s so the tip can be read
+        if (!Application.CanStreamedLevelBeLoaded(scene))   // not in Build Settings (or misspelled): say so instead of freezing
         {
-            if (loadFill) loadFill.rectTransform.sizeDelta = new Vector2(620f * Mathf.Min(op.progress / .9f, shown / 1.5f), 6);
+            Debug.LogError("Shardlight: can't load the scene \"" + scene + "\". Add it in File > Build Profiles > Scene List, and check the name matches exactly (Story.cs lists the chapter names).");
+            loadTitle = "MISSING SCENE: " + scene.ToUpperInvariant(); Show(Screen.Loading);
+            yield return new WaitForSecondsRealtime(3f);
+            Time.timeScale = 1f;
+            Show(SceneManager.GetActiveScene().name == mainMenuScene || isMainMenu ? Screen.Main : Screen.Pause);
+            yield break;
+        }
+        if (vr && Camera.main)   // VR: only the loading pictures, floating in darkness (no frozen world around them)
+        {
+            var c = Camera.main; c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = Color.black; c.cullingMask = 1 << 5;
+        }
+        var art = Art(); for (int i = art.Count - 1; i > 0; i--) { int j = UnityEngine.Random.Range(0, i + 1); var tmp = art[i]; art[i] = art[j]; art[j] = tmp; }   // shuffled
+        var op = SceneManager.LoadSceneAsync(scene); op.allowSceneActivation = false;
+        int shown = -1; float since = 0f, total = 0f; bool useA = true;
+        const float fade = 1.5f, minFirst = 4f;   // always show the first picture for a few seconds, even on a fast load
+        while (true)
+        {
+            float dt = Time.unscaledDeltaTime; since += dt; total += dt;
+            if (art.Count > 0 && (shown < 0 || since >= artSeconds))
+            {
+                shown = (shown + 1) % art.Count; since = 0f; useA = !useA;
+                var nf = useA ? artA : artB; Cover(nf, art[shown]); nf.transform.SetSiblingIndex(1); (useA ? artB : artA).transform.SetSiblingIndex(0);   // new picture fades in on top
+            }
+            if (art.Count > 0)
+            {
+                var front = useA ? artA : artB; var behind = useA ? artB : artA;
+                float k = Mathf.Clamp01(since / fade);
+                if (front) { front.color = new Color(1, 1, 1, k); front.rectTransform.localScale = Vector3.one * (1f + .05f * (since / artSeconds)); }   // slow drift in (gentle in VR)
+                if (behind) behind.color = new Color(1, 1, 1, 1f - k);
+            }
+            if (loadShard) loadShard.color = new Color(1, 1, 1, .45f + .45f * Mathf.Sin(total * 2.2f));   // gentle breathing: still loading
+            if (op.progress >= .9f && total >= minFirst) break;
+            yield return null;
+        }
+        if (loadShard) loadShard.color = Color.white;
+        for (float f = 0f; f < .6f; f += Time.unscaledDeltaTime)   // soft fade to black, then into the scene
+        {
+            foreach (var g in page.GetComponentsInChildren<Graphic>()) if (g.name != "Page") g.canvasRenderer.SetAlpha(1f - f / .6f);
             yield return null;
         }
         Time.timeScale = 1f; op.allowSceneActivation = true;
+    }
+
+    // pictures for the loading slideshow: the Inspector list + everything in Assets/Resources/LoadingArt
+    List<Sprite> Art()
+    {
+        var list = new List<Sprite>();
+        if (loadingArt != null) foreach (var a in loadingArt) if (a) list.Add(a);
+        foreach (var sp in Resources.LoadAll<Sprite>("LoadingArt")) if (!list.Contains(sp)) list.Add(sp);
+        foreach (var tx in Resources.LoadAll<Texture2D>("LoadingArt"))
+        {
+            bool have = false; foreach (var sp in list) have |= sp.texture == tx;
+            if (!have) list.Add(Sprite.Create(tx, new Rect(0, 0, tx.width, tx.height), new Vector2(.5f, .5f)));
+        }
+        return list;
+    }
+    void Cover(Image img, Sprite sp)   // fill the whole screen, keeping the picture's shape (crop the overflow)
+    {
+        if (!img) return;
+        img.sprite = sp; var rt = img.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f);
+        var area = root.rect.size; float aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
+        rt.sizeDelta = area.x / area.y > aspect ? new Vector2(area.x, area.x / aspect) : new Vector2(area.y * aspect, area.y);
+        rt.anchoredPosition = Vector2.zero; rt.localScale = Vector3.one;
     }
 
     // rebinding: the next key pressed becomes the action's key
@@ -508,51 +821,60 @@ public class ShardlightMenus : MonoBehaviour
 
 
     // ---------------------------------------------------------------- UI builders
-    RectTransform Panel(Vector2 pos, Vector2 size, string title, string subtitle)
+    RectTransform Panel(Vector2 pos, Vector2 size, string title, string subtitle)   // no box: a soft pool of shadow, title, a line-shard-line divider
     {
+        var pool = Img(Rect("Shadow", page), new Color(0f, 0f, 0f, .55f)); pool.sprite = Glow(); pool.raycastTarget = false; Place(pool.rectTransform, pos, size * 1.5f);
         var p = Rect(title, page, pos, size);
-        Img(p, panel); Img(Rect("Edge", p, new Vector2(0, size.y / 2f - 2f), new Vector2(size.x, 3)), gold);
         var v = p.gameObject.AddComponent<VerticalLayoutGroup>();
-        v.padding = new RectOffset(48, 48, 36, 36); v.spacing = 14; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
-        Label(p, title, 44, gold, TextAlignmentOptions.Center, FontStyles.Bold).characterSpacing = 12;
-        Label(p, subtitle, 18, textColor * .7f, TextAlignmentOptions.Center, FontStyles.Italic);
-        // ornament: thin gold frame, a shard at each corner, and a line-shard-line divider
-        var frame = p.gameObject.AddComponent<Outline>(); frame.effectColor = new Color(gold.r, gold.g, gold.b, .35f); frame.effectDistance = new Vector2(2, -2);
-        foreach (var c in new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) })
-        {
-            var d = Rect("Corner", p, Vector2.zero, new Vector2(18, 28)); d.anchorMin = d.anchorMax = c; d.anchoredPosition = Vector2.zero;
-            d.gameObject.AddComponent<LayoutElement>().ignoreLayout = true; Img(d, gold).sprite = Diamond();
-        }
-        var div = Rect("Divider", p, Vector2.zero, new Vector2(300, 14)); div.gameObject.AddComponent<LayoutElement>().preferredHeight = 14;
-        Place(Img(Rect("L", div), new Color(gold.r, gold.g, gold.b, .5f)).rectTransform, new Vector2(-80, 0), new Vector2(140, 2));
-        Place(Img(Rect("R", div), new Color(gold.r, gold.g, gold.b, .5f)).rectTransform, new Vector2(80, 0), new Vector2(140, 2));
-        var dm = Img(Rect("Shard", div), gold); dm.sprite = Diamond(); Place(dm.rectTransform, Vector2.zero, new Vector2(10, 14));
+        v.padding = new RectOffset(40, 40, 30, 30); v.spacing = 10; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false; v.childAlignment = TextAnchor.UpperCenter;
+        Label(p, title, 42, gold, TextAlignmentOptions.Center, FontStyles.Bold).characterSpacing = 16;
+        Label(p, subtitle, 18, textColor * .7f, TextAlignmentOptions.Center);
+        var div = Rect("Divider", p, Vector2.zero, new Vector2(300, 18)); div.gameObject.AddComponent<LayoutElement>().preferredHeight = 18;
+        Place(Img(Rect("L", div), new Color(gold.r, gold.g, gold.b, .45f)).rectTransform, new Vector2(-88, 0), new Vector2(150, 1.5f));
+        Place(Img(Rect("R", div), new Color(gold.r, gold.g, gold.b, .45f)).rectTransform, new Vector2(88, 0), new Vector2(150, 1.5f));
+        var dm = Img(Rect("Shard", div), Color.white); dm.sprite = Facet(); Place(dm.rectTransform, Vector2.zero, new Vector2(9, 18));
         Narrator.Say(title + ". " + subtitle);
         return p;
     }
 
+    // An option is just its words. Pointing at it (laser, mouse, stick, keys) lights it: brighter letters, a thin gold
+    // underline and a shard either side. Each option is a tall, full-width target so it's easy to hit with a VR laser.
     Button Button(Transform parent, string text, UnityAction onClick)
     {
-        var r = Rect(text, parent, Vector2.zero, new Vector2(300, 60));
-        r.gameObject.AddComponent<LayoutElement>().preferredHeight = 60;
-        var img = Img(r, Color.white);
-        var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img;
-        var cb = b.colors;                                                     // hover/press glow gold = visual feedback
-        cb.normalColor = new Color(1, 1, 1, .07f); cb.highlightedColor = cb.selectedColor = new Color(gold.r, gold.g, gold.b, .35f);
-        cb.pressedColor = new Color(gold.r, gold.g, gold.b, .65f); cb.fadeDuration = .08f; b.colors = cb;
-        b.onClick.AddListener(() => ShardlightHUD.PlayChime(7));               // click sound = feedback
+        bool left = parent.GetComponent<VerticalLayoutGroup>() && parent.GetComponent<VerticalLayoutGroup>().childAlignment == TextAnchor.UpperLeft;
+        float hgt = vr ? 60f : 56f;
+        var r = Rect(text, parent, Vector2.zero, new Vector2(300, hgt));
+        r.gameObject.AddComponent<LayoutElement>().preferredHeight = hgt;
+        var hit = Img(r, new Color(1, 1, 1, 0f));                              // invisible, but catches the laser / mouse across the whole row
+        var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = hit; b.transition = Selectable.Transition.None;
+        b.onClick.AddListener(() => ShardlightHUD.PlayChime(7));
         b.onClick.AddListener(onClick);
-        var t = Label(r, text, 24, textColor, TextAlignmentOptions.Center); Stretch(t.rectTransform);
-        // hover / controller focus: small shards light up either side, and the narrator reads the label
-        var marks = new Image[2];
+        var t = Label(r, text.ToUpperInvariant(), 24, textColor * .62f, left ? TextAlignmentOptions.Left : TextAlignmentOptions.Center); Stretch(t.rectTransform);
+        t.characterSpacing = 6;
+        var it = new Item { b = b, t = t, baseSpacing = 6 };
+        it.line = Img(Rect("Underline", r), new Color(gold.r, gold.g, gold.b, 0f)); it.line.raycastTarget = false;
+        var lr = it.line.rectTransform; lr.anchorMin = lr.anchorMax = new Vector2(left ? 0f : .5f, .5f); lr.pivot = new Vector2(left ? 0f : .5f, .5f); lr.anchoredPosition = new Vector2(0, -hgt * .3f);
         for (int i = 0; i < 2; i++)
         {
-            var mk = Rect("Mark", r, Vector2.zero, new Vector2(10, 16)); mk.anchorMin = mk.anchorMax = new Vector2(i, .5f); mk.anchoredPosition = new Vector2(i == 0 ? 16 : -16, 0);
-            marks[i] = Img(mk, Color.clear); marks[i].sprite = Diamond(); marks[i].raycastTarget = false;
+            if (left && i == 1) break;
+            var mk = Img(Rect("Mark", r), new Color(1, 1, 1, 0f)); mk.sprite = Facet(); mk.raycastTarget = false;
+            var mr = mk.rectTransform; mr.anchorMin = mr.anchorMax = new Vector2(left ? 0f : .5f, .5f); mr.sizeDelta = new Vector2(10, 20);
+            if (i == 0) it.l = mk; else it.r = mk;
         }
+        items.Add(it);
         var et = r.gameObject.AddComponent<EventTrigger>();
-        Action<EventTriggerType, bool> On = (type, lit) => { var e = new EventTrigger.Entry { eventID = type }; e.callback.AddListener(_ => { foreach (var mk in marks) mk.color = lit ? gold : Color.clear; if (lit) Narrator.Say(t.text); }); et.triggers.Add(e); };
-        On(EventTriggerType.PointerEnter, true); On(EventTriggerType.Select, true); On(EventTriggerType.PointerExit, false); On(EventTriggerType.Deselect, false);
+        Action<EventTriggerType, bool> On = (type, lit) =>
+        {
+            var e = new EventTrigger.Entry { eventID = type };
+            e.callback.AddListener(_ =>
+            {
+                if (lit && type == EventTriggerType.PointerEnter && EventSystem.current) EventSystem.current.SetSelectedGameObject(r.gameObject);   // pointing = selecting, so only one option is ever lit
+                if (lit && !it.lit) { Narrator.Say(text); ShardlightHUD.PlayChime(7); }
+                it.lit = lit;
+            });
+            et.triggers.Add(e);
+        };
+        On(EventTriggerType.PointerEnter, true); On(EventTriggerType.Select, true); On(EventTriggerType.Deselect, false);
         return b;
     }
 
@@ -578,7 +900,7 @@ public class ShardlightMenus : MonoBehaviour
         b = Button(parent, label + ":  " + (PlayerPrefs.GetInt(key, def) == 1 ? on : off), () =>
         {
             PlayerPrefs.SetInt(key, 1 - PlayerPrefs.GetInt(key, def)); ApplySettings();
-            b.GetComponentInChildren<TextMeshProUGUI>().text = label + ":  " + (PlayerPrefs.GetInt(key, def) == 1 ? on : off);
+            b.GetComponentInChildren<TextMeshProUGUI>().text = (label + ":  " + (PlayerPrefs.GetInt(key, def) == 1 ? on : off)).ToUpperInvariant();
         });
     }
 
@@ -589,23 +911,27 @@ public class ShardlightMenus : MonoBehaviour
         {
             int i = (Array.IndexOf(values, PlayerPrefs.GetInt(key, def)) + 1) % values.Length;
             PlayerPrefs.SetInt(key, values[i]); ApplySettings();
-            b.GetComponentInChildren<TextMeshProUGUI>().text = label + ":  " + values[i] + "°";
+            b.GetComponentInChildren<TextMeshProUGUI>().text = (label + ":  " + values[i] + "°").ToUpperInvariant();
         });
     }
 
     static RectTransform Rect(string name, Transform parent, Vector2 pos = default, Vector2 size = default)
     {
         var r = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
-        r.SetParent(parent, false); r.anchoredPosition = pos; r.sizeDelta = size;
+        r.SetParent(parent, false); r.gameObject.layer = parent.gameObject.layer; r.anchoredPosition = pos; r.sizeDelta = size;
         return r;
     }
     static void Place(RectTransform r, Vector2 pos, Vector2 size) { r.anchorMin = r.anchorMax = new Vector2(.5f, .5f); r.anchoredPosition = pos; r.sizeDelta = size; }
     static void Stretch(RectTransform r) { r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero; }
-    static Image Img(Component on, Color c) { var i = on.gameObject.AddComponent<Image>(); i.color = c; if (overlay) i.material = overlay; return i; }
+    static Image Img(Component on, Color c)
+    {
+        var i = on.GetComponent<Image>(); if (!i) i = on.gameObject.AddComponent<Image>();   // reuse: an object can only have one Image
+        i.color = c; if (overlay) i.material = overlay; return i;
+    }
     TextMeshProUGUI Label(Transform parent, string s, float size, Color c, TextAlignmentOptions align, FontStyles style = FontStyles.Normal)
     {
         var t = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-        t.transform.SetParent(parent, false); if (font) t.font = font;
+        t.transform.SetParent(parent, false); t.gameObject.layer = parent.gameObject.layer; if (font) t.font = font;
         t.text = s; t.fontSize = size * (vr ? 1.15f : 1f) * (PlayerPrefs.GetInt("bigText", 0) == 1 ? 1.2f : 1f); t.color = c; t.alignment = align; t.fontStyle = style; t.raycastTarget = false;
         if (overlay) t.fontMaterial.SetFloat("unity_GUIZTestMode", 8f);
         return t;

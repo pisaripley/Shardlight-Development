@@ -50,45 +50,24 @@ public static class PlayerModeChecks
             Require(Quaternion.Angle(rig.Camera.transform.localRotation, cameraRotation) < .01f, "Camera rotation was not restored.");
             Require(Vector3.Distance(rig.CameraFloorOffsetObject.transform.localPosition, offset) < .0001f, "Tracking origin offset was not restored.");
             Require(Quaternion.Angle(clone.transform.rotation, rootRotation) < .01f, "Mode switch changed player facing.");
-            // Render-space and interaction distances must be physical metres even with a quarter-size rig.
+            // Holster inventory: every holster sits on the body in physical metres, even with a quarter-size rig.
             Set(inventory, "view", rig.Camera);
             Set(inventory, "origin", rig);
             Set(inventory, "vr", true);
             Call(inventory, "Build");
-            Call(inventory, "Hide");
-            var watchRoot = (RectTransform)Get(inventory, "root");
-            var selector = (RectTransform)Get(inventory, "selector");
-            var face = (RectTransform)Get(inventory, "watchFace");
-            Require(!inventory.IsOpen && face, "Watch must have a persistent face with the selector initially closed.");
-            Require(Mathf.Abs(Mathf.DeltaAngle(selector.localEulerAngles.z, 90)) < .01f, "Inventory must open sideways.");
+            Require(!inventory.IsOpen, "Inventory must start closed.");
             foreach (float scale in new[] { 1f, .25f })
             {
                 clone.transform.localScale = Vector3.one * scale;
-                Vector3 wrist = rig.CameraFloorOffsetObject.transform.TransformPoint(new Vector3(-.2f, 1f, .4f));
-                Call(inventory, "PlaceWrist", wrist, Vector3.forward, Vector3.up);
-                Require(Mathf.Abs(watchRoot.lossyScale.x / scale - inventory.wristScale) < .00001f, "Watch size must compensate for XR origin scale.");
-                float height = Vector3.Dot(watchRoot.position - wrist, Vector3.up) / scale;
-                Require(Mathf.Abs(height - inventory.wristLift) < .0001f, "Watch offset must compensate for XR origin scale.");
-                Require(Vector3.Dot(watchRoot.up, Vector3.forward) > .99f, "Watch orientation must follow the forearm.");
+                Call(inventory, "Body", .1f);
+                var head = (Vector3)Get(inventory, "head");
+                for (int i = 0; i < inventory.holsters.Count; i++)
+                {
+                    float dist = Vector3.Distance((Vector3)Result(inventory, "SlotPos", i), head) / scale;
+                    Require(dist > .1f && dist < 1.1f, "Holster '" + inventory.holsters[i].label + "' must sit on the body at " + scale + "x rig scale.");
+                }
             }
-            Set(inventory, "dragAxis", Vector3.right);
-            var stationaryPinch = watchRoot.position + Vector3.right * .02f;
-            float initialDrag = (float)Result(inventory, "DragPosition", stationaryPinch);
-            selector.localRotation = Quaternion.Euler(0, 0, 94);
-            Require(Mathf.Abs((float)Result(inventory, "DragPosition", stationaryPinch) - initialDrag) < .00001f, "Wrist rotation must not generate phantom scrolling.");
-            Vector3 shift = new Vector3(10, 0, 3);
-            watchRoot.position += shift;
-            Require(Mathf.Abs((float)Result(inventory, "DragPosition", stationaryPinch + shift) - initialDrag) < .0001f, "Moving both hands together must not scroll.");
-            Require(inventory.dragStep >= .065f, "Scroll threshold must reject small hand jitter.");
-            Set(inventory, "gazeTime", 0f);
-            for (int frame = 0; frame < 6; frame++)
-                Require(!(bool)Result(inventory, "AdvanceOpenDwell", true, .1f), "Watch must not open before the deliberate dwell.");
-            Require((bool)Result(inventory, "AdvanceOpenDwell", true, .1f), "A sustained gaze must open the watch.");
-            Set(inventory, "gazeTime", 0f);
-            Require(!(bool)Result(inventory, "AdvanceOpenDwell", false, .1f), "No gaze must leave the watch closed.");
-            Require(selector.localPosition.z < -100, "Inventory must pop out above the wrist and hand mesh.");
-            Require(!selector.GetComponentInChildren<UnityEngine.UI.RectMask2D>(true), "Rotated VR carousel must not clip its icons with RectMask2D.");
-            Require(Mathf.Abs(selector.rect.width * selector.localScale.x * inventory.wristScale - .297f) < .0001f, "Expanded inventory must be 30cm wide.");
+            clone.transform.localScale = Vector3.one;
             foreach (var driver in clone.GetComponentsInChildren<UnityEngine.XR.Hands.XRHandSkeletonDriver>(true).Where(d => d.gameObject.activeInHierarchy))
                 foreach (var joint in driver.jointTransformReferences)
                     Require(joint.jointTransform, "Missing bone would crash the hand visualizer: " + joint.xrHandJointID);
@@ -104,7 +83,7 @@ public static class PlayerModeChecks
             }
             foreach (string item in new[] { "sword", "bow", "bomb", "torch", "key", "potion", "rune" })
                 Require(Inventory.IconFor(item, item), "Missing imported sprite: " + item);
-            Debug.Log("[VR interaction regression] PASS: sideways watch, gaze dwell, physical watch size at 1x and 0.25x scale, and all seven imported icons.");
+            Debug.Log("[VR interaction regression] PASS: holsters sit on the body at 1x and 0.25x rig scale, and all seven imported icons.");
             Debug.Log("[XR regression] PASS: head pose, hand/controller components, visuals, camera pose and gameplay survive desktop -> VR restoration.");
         }
         finally { EditorSceneManager.ClosePreviewScene(scene); }

@@ -9,7 +9,7 @@ public static class ShardlightKeys
 {
     public static readonly (string name, Key key)[] DesktopActions =
         { ("Jump", Key.Space), ("Sprint", Key.LeftShift), ("Pray", Key.R), ("Hold item", Key.F), ("Inventory", Key.Tab), ("Interact", Key.E), ("Controls", Key.H) };
-    public static readonly (string name, string button)[] VRActions = { ("Inventory", "Y"), ("Take out", "A"), ("Pray", "B") };
+    public static readonly (string name, string button)[] VRActions = { ("Pray", "B") };   // items now come from holsters on your body (no buttons needed)
     static readonly (string label, string path)[] buttons =
     {
         ("A", "<XRController>{RightHand}/primaryButton"), ("B", "<XRController>{RightHand}/secondaryButton"),

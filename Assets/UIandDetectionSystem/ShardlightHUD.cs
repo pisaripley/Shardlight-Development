@@ -220,7 +220,7 @@ public class ShardlightHUD : MonoBehaviour
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var s = go.AddComponent<CanvasScaler>(); s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; s.referenceResolution = new Vector2(1920, 1080); s.matchWidthOrHeight = .5f;
         }
-        float m = vr ? 40f : 36f, k = vr ? 1.25f : 1f;       // margin, VR text boost
+        float m = vr ? 44f : 40f, k = vr ? 1.3f : 1f;        // margin from the edges, VR text boost
 
         // whole screen: red shade when you take damage (drawn first, so everything else sits on top)
         var hr = Rect("Hurt", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); hr.anchorMax = Vector2.one;
@@ -238,25 +238,25 @@ public class ShardlightHUD : MonoBehaviour
         hpFill = Bar(vt, heart, healthColor, 0); stFill = Bar(vt, bolt, staminaColor, 1); spFill = Bar(vt, flame, spiritColor, 2);
 
         // right under it: hint + shards + alert
-        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 120f * k), new Vector2(400, 10));
+        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 138f * k), new Vector2(vr ? 560 : 470, 10));   // clear gap under the bars, wide enough that hints don't wrap into a column
         var bg = Img(tl, rounded, panel); bg.type = Image.Type.Sliced;
-        var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(20, 18, 14, 14); v.spacing = 8; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
+        var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(24, 24, 18, 18); v.spacing = 12; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
         tl.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        hint = Text(tl, "", 19 * k, textColor);
+        hint = Text(tl, "", 19 * k, textColor); hint.lineSpacing = 12;
         shardCount = Text(tl, "", 15 * k, gold);
         shardPips = Pips(shardCount.transform, shardNames.Length, 90f * k);
         var a = Text(tl, "ALERT", 15 * k, detected); alertRow = a.gameObject;
         alertPips = Pips(a.transform, WantedSystem.MaxLevel, 84f * k);
 
         // bottom: objectives
-        var ob = Rect("Objectives", canvasRT, new Vector2(.5f, 0), new Vector2(0, m), new Vector2(vr ? 760 : 940, 130));
-        objMain = Text(ob, "", 30 * k, textColor); objMain.alignment = TextAlignmentOptions.Bottom; Fill(objMain.rectTransform, 0, 76);
-        objExtra = Text(ob, "", 20 * k, textColor * .8f); objExtra.alignment = TextAlignmentOptions.Top; Fill(objExtra.rectTransform, 80, 50);
-        objMain.outlineWidth = objExtra.outlineWidth = .2f;
+        var ob = Rect("Objectives", canvasRT, new Vector2(.5f, 0), new Vector2(0, m), new Vector2(vr ? 820 : 980, 150));
+        var pool = Img(Rect("Shadow", ob, new Vector2(.5f, .5f), new Vector2(0, -8), new Vector2(vr ? 1000 : 1150, 230)), SoftGlow(), new Color(0f, 0f, 0f, .5f)); pool.rectTransform.pivot = new Vector2(.5f, .5f);   // darkens bright scenes behind the words
+        objMain = Text(ob, "", 30 * k, textColor, FontStyles.Bold); objMain.alignment = TextAlignmentOptions.Bottom; Fill(objMain.rectTransform, 0, 84);   // the objective, bold
+        objExtra = Text(ob, "", 20 * k, textColor * .82f); objExtra.alignment = TextAlignmentOptions.Top; Fill(objExtra.rectTransform, 96, 54); objExtra.lineSpacing = 14;
 
         // top right: DISCOVERED
         var tr = Rect("Discovered", canvasRT, new Vector2(1, 1), new Vector2(-m, -m), new Vector2(560, 200));
-        disc = Text(tr, "DISCOVERED", 50 * k, detected, FontStyles.Bold); disc.alignment = TextAlignmentOptions.TopRight; disc.characterSpacing = 14; disc.outlineWidth = .15f; Fill(disc.rectTransform, 0, 64); disc.rectTransform.pivot = Vector2.one;
+        disc = Text(tr, "DISCOVERED", 50 * k, detected, FontStyles.Bold); disc.alignment = TextAlignmentOptions.TopRight; disc.characterSpacing = 14; Fill(disc.rectTransform, 0, 64); disc.rectTransform.pivot = Vector2.one;
         photoFrame = Img(Rect("Photo", tr, new Vector2(1, 1), new Vector2(0, -72), Vector2.one * 112 * k), null, Color.clear);   // snapshot of you, under the word
         photo = Rect("Image", photoFrame.transform, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 104 * k).gameObject.AddComponent<RawImage>();
         photo.raycastTarget = false; if (overlay) photo.material = overlay;
@@ -937,7 +937,11 @@ public class ShardlightHUD : MonoBehaviour
         var t = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
         t.transform.SetParent(parent, false); if (font) t.font = font;
         t.text = s; t.fontSize = size; t.color = c; t.fontStyle = style; t.raycastTarget = false;
-        if (overlay) t.fontMaterial.SetFloat("unity_GUIZTestMode", 8f);   // VR: draw over walls
+        t.characterSpacing = 1.5f; t.lineSpacing = 8f; t.wordSpacing = 4f;                // a little air so words don't clump
+        var mat = t.fontMaterial;                                                          // soft dark shadow under the letters: readable on snow or sky
+        mat.EnableKeyword("UNDERLAY_ON"); mat.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, .75f));
+        mat.SetFloat("_UnderlaySoftness", .45f); mat.SetFloat("_UnderlayDilate", .25f); mat.SetFloat("_UnderlayOffsetX", .35f); mat.SetFloat("_UnderlayOffsetY", -.35f);
+        if (overlay) mat.SetFloat("unity_GUIZTestMode", 8f);   // VR: draw over walls
         return t;
     }
     Image[] Pips(Transform parent, int count, float x)

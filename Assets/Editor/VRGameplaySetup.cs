@@ -128,10 +128,7 @@ public static class VRGameplaySetup
                 if (!menus) throw new InvalidOperationException("Gameplay menus not found: " + scene.path);
                 var watch = menus.GetComponent<WristInventory>() ?? menus.gameObject.AddComponent<WristInventory>();
                 watch.enabled = true;
-                watch.wristLift = .012f; watch.wristScale = .00045f;
-                watch.gazeAngle = 16; watch.dwellSeconds = .65f; watch.hideDelay = .45f;
-                watch.pinchStart = .025f; watch.pinchRelease = .04f;
-                watch.dragStep = .065f; watch.vrInventoryRotation = 90;
+                watch.pinchStart = .025f; watch.pinchRelease = .045f;   // holster inventory: everything else is on the component (Holsters list)
                 watch.exampleItemsInEditor = menus.exampleInventoryInEditor;
                 var teleport = menus.GetComponent<LeftTeleportAim>() ?? menus.gameObject.AddComponent<LeftTeleportAim>();
                 teleport.enabled = true; teleport.rig = rig; teleport.teleportation = provider; teleport.controllerTeleport = false;
@@ -141,7 +138,7 @@ public static class VRGameplaySetup
                 EditorSceneManager.MarkSceneDirty(scene);
                 if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Failed to save " + scene.path);
                 saved++;
-                Debug.Log("[VR setup] Saved sideways watch/pinch controls and left pinch teleport: " + scene.path);
+                Debug.Log("[VR setup] Saved holster inventory and left pinch teleport: " + scene.path);
             }
             finally { if (!wasLoaded) EditorSceneManager.CloseScene(scene, true); }
         }
