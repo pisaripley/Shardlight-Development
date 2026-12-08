@@ -237,6 +237,10 @@ public class ShardlightMenus : MonoBehaviour
     {
         if (Sub(s)) back = Sub(screen) ? back : screen;
         screen = s;
+        if (s == Screen.Main || s == Screen.Loading) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Main);   // menu music (Resources/Music)
+        else if (s == Screen.Pause) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Pause);                    // same tune, softer and muffled
+        else if (s == Screen.None || s == Screen.Dialogue || s == Screen.EchoBriefing) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Off);
+                                                                                                                 // (Settings/Controls keep whatever was playing)
         if (page) Destroy(page.gameObject);
         motes.Clear(); emblemHalo = null; items.Clear(); glass.Clear(); artA = artB = loadShard = null; artTitle = null;
         bool open = s != Screen.None;
