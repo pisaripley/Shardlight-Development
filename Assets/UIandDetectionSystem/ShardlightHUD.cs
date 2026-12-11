@@ -73,8 +73,9 @@ public class ShardlightHUD : MonoBehaviour
     [Header("Visor (helmet-style HUD)")]
     [Tooltip("Draw the HUD on a curved lens that wraps around your view, like a helmet display. Works in VR and on desktop.")]
     public bool visor = true;
-    [Tooltip("VR: how wide the visor wraps (degrees) and how far the lens sits from your eyes (metres). 80-90 keeps the edges readable.")]
-    public float visorWidthVR = 86f, visorRadiusVR = 1.6f;
+    [Tooltip("VR: how wide the visor wraps (degrees) and how far the lens sits from your eyes (metres). Kept to 64 or less so every corner stays inside the headset's view.")]
+    public float visorWidthVR = 62f, visorRadiusVR = 1.6f;
+    const float VisorMaxVR = 64f;   // wider than this and the corner panels fall outside what each eye can see
     [Tooltip("Desktop: how much of the screen the visor covers (1 = edge to edge).")]
     [Range(.8f, 1f)] public float visorFillDesktop = .94f;
     [Tooltip("How much the lens wraps around you. 0 = flat, 1 = full helmet wrap. Keep it gentle (about 0.3-0.45).")]
@@ -697,7 +698,13 @@ public class ShardlightHUD : MonoBehaviour
     // smooth lag so it feels attached to you rather than glued to the lens.
     void LateUpdate()
     {
-        if (visor && visorTf) { UpdateVisor(); return; }
+        if (visor && visorTf)
+        {
+            bool show = !ShardlightMenus.IsOpen;                                 // menus get the whole view: the HUD steps aside
+            if (visorTf.gameObject.activeSelf != show) visorTf.gameObject.SetActive(show);
+            if (show) UpdateVisor();
+            return;
+        }
         if (!built || !vr || !cam) return;
         var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
         hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
@@ -714,7 +721,7 @@ public class ShardlightHUD : MonoBehaviour
         VisorAngles(camC, out visorH, out visorV);
         canvas.renderMode = RenderMode.WorldSpace;
         go.transform.SetParent(null, false);                                  // lives on its own, far below the world
-        float ch = vr ? 900f : 1080f;                                          // same layout sizes as before (VR 900 tall, desktop 1080)
+        float ch = vr ? 900f * Mathf.Sqrt(visorH / 86f) : 1080f;              // VR: a narrower visor gets a slightly tighter layout, so text stays readable
         canvasRT.sizeDelta = new Vector2(ch * visorH / visorV, ch);           // same shape as the lens, so nothing stretches in the middle
         canvasRT.localScale = Vector3.one * .001f;
         canvasRT.SetPositionAndRotation(new Vector3(0f, -10000f, 0f), Quaternion.identity);
@@ -746,7 +753,7 @@ public class ShardlightHUD : MonoBehaviour
 
     void VisorAngles(Camera c, out float h, out float v)
     {
-        if (vr || !c) { h = visorWidthVR; v = visorWidthVR * 9f / 16f; return; }
+        if (vr || !c) { h = Mathf.Min(visorWidthVR, VisorMaxVR); v = h * 9f / 16f; return; }   // (scenes saved with the old 86 get capped too)
         float vf = c.fieldOfView, hf = 2f * Mathf.Atan(Mathf.Tan(vf * .5f * Mathf.Deg2Rad) * c.aspect) * Mathf.Rad2Deg;
         h = hf * visorFillDesktop; v = vf * visorFillDesktop;
     }

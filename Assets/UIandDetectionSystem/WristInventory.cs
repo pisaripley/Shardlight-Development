@@ -14,7 +14,7 @@ using UnityEngine.XR.Hands;
 /// VR - your gear lives on your body:
 ///   bow over your right shoulder, sword on your left hip, torch on your right hip,
 ///   bombs on the front-left of your belt, potions on the front-right, keys and runes in a chest pouch.
-///   Reach there and squeeze GRIP (hand tracking: pinch or make a fist) to draw it.
+///   Reach there and squeeze GRIP (hand tracking: make a fist) to draw it. Pinch is left free for teleporting and menus.
 ///   Let go near the same spot to put it back. Let go anywhere else to drop or throw it (a thrown bomb lights).
 ///   Dropped things go back to their holster by themselves after a few seconds.
 ///   Bow: hold it in one hand, grip near it with the other hand, pull back, let go to fire.
@@ -34,18 +34,19 @@ public sealed class WristInventory : MonoBehaviour
     [Header("VR holsters")]
     public List<Holster> holsters = new List<Holster>
     {
-        new Holster { kind = "bow",    label = "Bow",          where = "over your right shoulder",  atHip = false, offset = new Vector3( .17f, -.14f, -.16f) },
+        new Holster { kind = "bow",    label = "Bow",          where = "over your right shoulder",  atHip = false, offset = new Vector3( .20f, -.16f, -.02f) },   // beside the shoulder, not behind it: headsets can't see a hand behind your head
         new Holster { kind = "sword",  label = "Sword",        where = "on your left hip",          atHip = true,  offset = new Vector3(-.22f,  .00f,  .02f) },
         new Holster { kind = "torch",  label = "Torch",        where = "on your right hip",         atHip = true,  offset = new Vector3( .22f,  .00f,  .02f) },
         new Holster { kind = "bomb",   label = "Bombs",        where = "on the left of your belt",  atHip = true,  offset = new Vector3(-.13f,  .06f,  .17f) },
         new Holster { kind = "potion", label = "Potions",      where = "on the right of your belt", atHip = true,  offset = new Vector3( .13f,  .06f,  .17f) },
         new Holster { kind = "",       label = "Keys & runes", where = "in your chest pouch",       atHip = false, offset = new Vector3( .00f, -.34f,  .16f) },
     };
-    [Tooltip("How close (metres) your hand has to be to draw from a holster.")] public float reach = .15f;
+    [Tooltip("How close (metres) your hand has to be to draw from a holster.")] public float reach = .18f;
     [Tooltip("A holster's marker fades in when a hand is this close (metres).")] public float showWithin = .4f;
     [Tooltip("Dropped items go back to their holster after this many seconds.")] public float returnAfter = 8f;
     [Tooltip("How an item sits in a controller hand (degrees).")] public Vector3 controllerGrip = new Vector3(90f, 0f, 0f);
-    [Tooltip("Hand tracking: thumb-to-finger gap (metres) that counts as a pinch, and the gap that lets go.")] public float pinchStart = .025f, pinchRelease = .045f;
+    [Tooltip("Hand tracking: thumb-to-finger gap (metres) that counts as a pinch, and the gap that lets go. (Pinch only pulls the bow string; holsters use a fist.)")] public float pinchStart = .025f, pinchRelease = .045f;
+    [Tooltip("How hard throws and drops fly, compared with your real hand speed.")] public float throwBoost = 1.6f;
 
     [Header("Item models")]
     [Tooltip("Optional real models (item id -> prefab). Items without one get a simple placeholder.")]
@@ -67,8 +68,8 @@ public sealed class WristInventory : MonoBehaviour
     public static WristInventory Instance { get; private set; }
     /// What you're holding right now ("sword", "bow", "bomb", "potion"...), or null. Used by the HUD reticle.
     public static string HeldKind => Instance && Instance.held ? Instance.heldKind : null;
-    /// True while the desktop hotbar is pinned open, or while a VR hand is reaching into a holster (pauses teleport aiming).
-    public bool IsOpen => desktopOpen || reaching;
+    /// True while the desktop hotbar is pinned open, or while you're pulling the bow string in VR (pauses teleport aiming).
+    public bool IsOpen => desktopOpen || drawing;
     public bool IsDragging => drawing;
     public string TrackingStatus { get; private set; } = "Reach to a holster and squeeze grip";
 
@@ -81,8 +82,9 @@ public sealed class WristInventory : MonoBehaviour
     // body + hands (VR)
     Camera view; XROrigin origin; bool vr, reaching;
     float bodyYaw, scale = 1f; Quaternion bodyRot = Quaternion.identity; Vector3 head, hip;
-    readonly bool[] hasHand = new bool[2], gripping = new bool[2], inReach = new bool[2];
-    readonly Vector3[] handPos = new Vector3[2], lastPos = new Vector3[2], velocity = new Vector3[2], bowAim = new Vector3[2];
+    readonly bool[] hasHand = new bool[2], gripping = new bool[2], inReach = new bool[2], pinching = new bool[2], isHand = new bool[2];
+    readonly Vector3[,] trail = new Vector3[2, 8]; readonly float[,] trailT = new float[2, 8]; readonly int[] trailAt = new int[2];
+    readonly Vector3[] handPos = new Vector3[2], bowAim = new Vector3[2];
     readonly Quaternion[] handRot = new Quaternion[2];
     readonly List<XRHandSubsystem> handSystems = new List<XRHandSubsystem>();
     InputAction gripL, gripR, trigL, trigR, wheel;
@@ -122,7 +124,7 @@ public sealed class WristInventory : MonoBehaviour
         if (vr && Inventory.Items.Count > 0 && PlayerPrefs.GetInt("holsterHint", 0) == 0)
         {
             PlayerPrefs.SetInt("holsterHint", 1);
-            ShardlightHUD.ShowHint("Your gear is on your body. Reach {over your shoulder} or {to your hips} and squeeze grip to draw. Let go there to put it back.", 6f);
+            ShardlightHUD.ShowHint("Your gear is on your body. Reach {beside your shoulder} or {to your hips} and squeeze grip (or make a fist) to draw. Let go there to put it back.", 6f);
         }
     }
     static InputAction Button(string a, string b) { var x = new InputAction(type: InputActionType.Button); x.AddBinding(a); x.AddBinding(b); x.Enable(); return x; }
@@ -208,7 +210,7 @@ public sealed class WristInventory : MonoBehaviour
         {
             if (!known.Add(it.id) || !vr) continue;
             int s = SlotOf(KindOf(it.id, it.name)); if (s < 0) continue;
-            ShardlightHUD.ShowHint("{" + it.name + "} is " + holsters[s].where + ". Reach there and squeeze grip.", 4f);
+            ShardlightHUD.ShowHint("{" + it.name + "} is " + holsters[s].where + ". Reach there and squeeze grip (or make a fist).", 4f);
         }
     }
 
@@ -219,9 +221,10 @@ public sealed class WristInventory : MonoBehaviour
         Body(dt);
         for (int side = 0; side < 2; side++)
         {
-            hasHand[side] = HandNow(side, out var p, out var rot, out var aim, out bool grip);
-            if (!hasHand[side]) { gripping[side] = inReach[side] = false; if (heldSide == side) Release(side); continue; }
-            velocity[side] = Vector3.Lerp(velocity[side], (p - lastPos[side]) / dt, .5f); lastPos[side] = p;
+            hasHand[side] = HandNow(side, out var p, out var rot, out var aim, out bool grip, out bool pinch);
+            if (!hasHand[side]) { gripping[side] = inReach[side] = pinching[side] = false; if (heldSide == side) Release(side); continue; }
+            int k = trailAt[side] = (trailAt[side] + 1) % 8; trail[side, k] = p; trailT[side, k] = Time.time;   // recent hand positions, for throws
+            bool pinchDown = pinch && !pinching[side], pinchUp = !pinch && pinching[side]; pinching[side] = pinch;
             handPos[side] = p; handRot[side] = rot; bowAim[side] = aim;
             bool down = grip && !gripping[side], up = !grip && gripping[side]; gripping[side] = grip;
 
@@ -231,12 +234,13 @@ public sealed class WristInventory : MonoBehaviour
             inReach[side] = close;
 
             if (heldSide == side) { if (up) Release(side); else if (heldKind == "potion" || heldKind == "bow") TriggerUse(side); continue; }
-            if (drawing && drawSide == side) { if (up) FireDraw(); else PullString(p); continue; }
+            if (drawing && drawSide == side) { if (drawPinch ? pinchUp : up) FireDraw(); else PullString(p); continue; }
+            bool nearBow = held && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
+            if (nearBow && (down || pinchDown)) { StartDraw(side, !down); continue; }   // the other hand grabs the string (grip, fist or pinch)
             if (!down) continue;
-            if (held && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale) { StartDraw(side); continue; }   // the other hand grabs the string
             if (close) Draw(slot, side);
         }
-        reaching = inReach[0] || inReach[1] || drawing;   // only a hand actually at a holster pauses teleport aiming
+        reaching = inReach[0] || inReach[1];
         TrackingStatus = held ? "Let go at the holster to put it back" : "Reach to a holster and squeeze grip";
         Markers();
     }
@@ -266,9 +270,9 @@ public sealed class WristInventory : MonoBehaviour
     }
 
     // A hand's position, how an item sits in it, which way a bow in it would point, and whether it's gripping.
-    bool HandNow(int side, out Vector3 pos, out Quaternion itemRot, out Vector3 aim, out bool grip)
+    bool HandNow(int side, out Vector3 pos, out Quaternion itemRot, out Vector3 aim, out bool grip, out bool pinch)
     {
-        pos = default; itemRot = Quaternion.identity; aim = Vector3.forward; grip = false;
+        pos = default; itemRot = Quaternion.identity; aim = Vector3.forward; grip = pinch = false; isHand[side] = false;
         if (!origin || !origin.CameraFloorOffsetObject) return false;
         var space = origin.CameraFloorOffsetObject.transform;
         SubsystemManager.GetSubsystems(handSystems);
@@ -285,15 +289,21 @@ public sealed class WristInventory : MonoBehaviour
             aim = side == 0 ? Vector3.Cross(along, Vector3.up) : Vector3.Cross(Vector3.up, along);
             if (aim.sqrMagnitude < .01f) aim = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
             aim.Normalize();
-            float pinch = Vector3.Distance(tt, it), fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
-            bool was = gripping[side];
-            grip = pinch < (was ? pinchRelease : pinchStart) || fist < (was ? .075f : .055f);   // pinch or make a fist
+            float gap = Vector3.Distance(tt, it), fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
+            pinch = gap < (pinching[side] ? pinchRelease : pinchStart);
+            grip = fist < (gripping[side] ? .08f : .06f);                                       // make a fist to grab from a holster
+            isHand[side] = true;
             return true;
         }
-        var c = Controller(side);   // controllers
-        if (!c) return false;
-        pos = c.position; itemRot = c.rotation * Quaternion.Euler(controllerGrip); aim = c.forward;
-        grip = (side == 0 ? gripL : gripR).IsPressed();
+        var c = Controller(side);   // controllers (from the rig if it has them, otherwise straight from the headset)
+        var dev = InputDevices.GetDeviceAtXRNode(side == 0 ? XRNode.LeftHand : XRNode.RightHand);
+        bool gripButton = (side == 0 ? gripL : gripR).IsPressed() || dev.isValid && dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.gripButton, out bool g) && g;
+        if (c) { pos = c.position; itemRot = c.rotation; }
+        else if (dev.isValid && dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.devicePosition, out var lp2) && dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.deviceRotation, out var lr))
+        { pos = space.TransformPoint(lp2); itemRot = space.rotation * lr; }
+        else return false;
+        aim = itemRot * Vector3.forward; itemRot *= Quaternion.Euler(controllerGrip);
+        grip = gripButton;
         return true;
     }
     static bool J(XRHand h, XRHandJointID id, out Vector3 p) { p = default; if (!h.GetJoint(id).TryGetPose(out var pose)) return false; p = pose.position; return true; }
@@ -334,11 +344,24 @@ public sealed class WristInventory : MonoBehaviour
         var go = held; string id = heldId, kind = heldKind; int slot = heldSlot;
         held = null; heldId = heldKind = null; heldSide = heldSlot = -1;
         if (AtHolster(go, slot)) { Destroy(go); Buzz(side, .4f, .05f); ShardlightHUD.PlayChime(7); return; }
-        var rb = go.GetComponent<Rigidbody>(); rb.isKinematic = false; rb.linearVelocity = velocity[side] * 1.2f;
+        var rb = go.GetComponent<Rigidbody>(); rb.isKinematic = false; rb.linearVelocity = ThrowVelocity(side) * throwBoost;
         if (kind == "bomb") { bombs = Mathf.Max(0, bombs - 1); StartCoroutine(Fuse(go)); return; }   // thrown: the fuse is lit
         var grab = go.AddComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();   // pick it back up like any object...
         grab.selectExited.AddListener(_ => { if (AtHolster(go, slot)) { Destroy(go); ShardlightHUD.PlayChime(7); } });   // ...or drop it at its holster
         loose.Add(new Loose { go = go, id = id, since = Time.time, grab = grab });
+    }
+    Vector3 ThrowVelocity(int side)   // the fastest the hand moved over the last ~0.1 s (you usually let go as the hand slows down)
+    {
+        Vector3 best = Vector3.zero; int now = trailAt[side];
+        for (int i = 1; i < 7; i++)
+        {
+            int a = (now - i + 8) % 8, b = (now - i - 1 + 8) % 8;
+            float dt = trailT[side, a] - trailT[side, b];
+            if (dt <= 0f || Time.time - trailT[side, a] > .12f) continue;
+            var v = (trail[side, a] - trail[side, b]) / dt;
+            if (v.sqrMagnitude > best.sqrMagnitude) best = v;
+        }
+        return best;
     }
     bool AtHolster(GameObject go, int slot) => go && slot >= 0 && slot < holsters.Count && Vector3.Distance(go.transform.position, SlotPos(slot)) < reach * 1.4f * scale;
     void ReturnLooseItems()   // anything left lying around goes home after a while
@@ -353,17 +376,17 @@ public sealed class WristInventory : MonoBehaviour
     }
     void TriggerUse(int side)   // controllers: trigger also fires the bow / drinks a potion
     {
-        var t = side == 0 ? trigL : trigR; if (!t.WasPressedThisFrame() || Controller(side) == null) return;
+        var t = side == 0 ? trigL : trigR; if (!t.WasPressedThisFrame() || isHand[side]) return;
         if (heldKind == "potion") DrinkNow();
         else if (heldKind == "bow" && !drawing) Shoot(held.transform.position + bowAim[side] * .3f, bowAim[side]);
     }
 
     // ---- bow: grip near it with your free hand, pull back, let go. Further = faster. A short tug doesn't fire.
-    bool drawing; int drawSide; float draw; Vector3 drawPoint; Transform bowString, drawRig, strA, strB, nocked;
-    void StartDraw(int side)
+    bool drawing, drawPinch; int drawSide; float draw; Vector3 drawPoint; Transform bowString, drawRig, strA, strB, nocked;
+    void StartDraw(int side, bool byPinch)
     {
         if (arrows <= 0) { Empty("bow"); return; }
-        drawing = true; drawSide = side;
+        drawing = true; drawSide = side; drawPinch = byPinch;
         drawRig = new GameObject("Bow draw").transform;
         strA = Bit(new Color(.9f, .9f, .85f)); strB = Bit(new Color(.9f, .9f, .85f)); nocked = Bit(new Color(.42f, .28f, .16f));
         if (bowString) bowString.gameObject.SetActive(false);

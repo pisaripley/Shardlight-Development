@@ -578,8 +578,10 @@ public class ShardlightMenus : MonoBehaviour
     static Sprite Glint() => glintSprite ? glintSprite : glintSprite = Shape((u, v) =>   // a soft four-point sparkle
         Mathf.Clamp01(Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v)), 4f) + Mathf.Clamp01(1f - Mathf.Abs(u) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(v)) * .5f + Mathf.Clamp01(1f - Mathf.Abs(v) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(u)) * .5f));
 
-    void SideBackdrop()   // pause: dark down the left for the menu, the frozen world still visible on the right
+    void SideBackdrop()   // pause: a dark veil over the whole view, darkest down the left where the menu is
     {
+        var veil = Img(Rect("Pause Veil", page), new Color(.012f, .014f, .024f, vr ? .86f : .78f)); Stretch(veil.rectTransform);   // the frozen world stays faintly visible
+        if (vr) { veil.rectTransform.offsetMin = new Vector2(-900, -600); veil.rectTransform.offsetMax = new Vector2(900, 600); }   // VR: reach well past the menu's edges
         var shade = Img(Rect("Side Shade", page), Color.white); shade.sprite = SideShade(); Stretch(shade.rectTransform);
         Motes(14, 600f, 470f, vr ? -380f : -560f);
     }
