@@ -47680,6 +47680,38 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 3776131464154959415, guid: b8086de21a965734e9646ea4cc869e40, type: 3}
   m_PrefabInstance: {fileID: 179707107}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &179818412
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 179818413}
+  m_Layer: 0
+  m_Name: Story Content (Shard)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &179818413
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 179818412}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 537905909}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &180154832
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -139539,6 +139571,227 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 537814286}
   m_Mesh: {fileID: -632880201896088225, guid: 11a4ca19d1a0ba74d903e3299e73afe0, type: 2}
+--- !u!1001 &537905908
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 179818413}
+    m_Modifications:
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.5499983
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.019999996
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -33.89998
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.9805806
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.19611663
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3144537326217312106, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_Name
+      value: Tomas
+      objectReference: {fileID: 0}
+    - target: {fileID: 6760820861431374348, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.5070515
+      objectReference: {fileID: 0}
+    - target: {fileID: 6760820861431374348, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.37818965
+      objectReference: {fileID: 0}
+    - target: {fileID: 6760820861431374348, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.5708605
+      objectReference: {fileID: 0}
+    - target: {fileID: 6760820861431374348, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0.5234402
+      objectReference: {fileID: 0}
+    - target: {fileID: 8414774962480453231, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.5069827
+      objectReference: {fileID: 0}
+    - target: {fileID: 8414774962480453231, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.37811664
+      objectReference: {fileID: 0}
+    - target: {fileID: 8414774962480453231, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.570919
+      objectReference: {fileID: 0}
+    - target: {fileID: 8414774962480453231, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.523496
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 3144537326217312106, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 537905914}
+    - targetCorrespondingSourceObject: {fileID: 3144537326217312106, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 537905913}
+    - targetCorrespondingSourceObject: {fileID: 3144537326217312106, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 537905912}
+  m_SourcePrefab: {fileID: 100100000, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+--- !u!4 &537905909 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 2371273456677547472, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+  m_PrefabInstance: {fileID: 537905908}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &537905910 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7844703623733557481, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+  m_PrefabInstance: {fileID: 537905908}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &537905911 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3144537326217312106, guid: 6ce2ca4393664d6458bbda59da45f5a3, type: 3}
+  m_PrefabInstance: {fileID: 537905908}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &537905912
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 537905911}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af4df20b898da944da6a8b43d695e284, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ShardNPC
+  mode: 0
+  route: []
+  wanderRadius: 6
+  walkSpeed: 1.2
+  pauseMin: 2
+  pauseMax: 6
+  noticeDistance: 5
+  head: {fileID: 537905910}
+--- !u!114 &537905913
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 537905911}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b93aade4695f1941b2f91a03d871cef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NPCDialogue
+  npcName: Tomas
+  lines:
+  - text: Careful, traveller. The golem has walked these halls since before the Keepers
+      fell.
+    choices: []
+    next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: You look at this place as if you know it. As if you were here yesterday.
+    choices: []
+    next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: Stay out of its sight and keep low near the pillars. Your radar shows where
+      it looks.
+    choices: []
+    next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: The last shard rests in the ruined hall, on what is left of the throne.
+      Go carefully.
+    choices: []
+    next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  facePlayer: 1
+  onFinished:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!136 &537905914
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 537905911}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.35
+  m_Height: 1.9
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.95, z: 0}
 --- !u!1001 &537958099
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -579863,3 +580116,4 @@ SceneRoots:
   - {fileID: 1524660215}
   - {fileID: 1869158219}
   - {fileID: 367281056}
+  - {fileID: 179818413}
