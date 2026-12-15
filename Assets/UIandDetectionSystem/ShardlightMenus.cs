@@ -57,7 +57,7 @@ public class ShardlightMenus : MonoBehaviour
     // theme (shared by main menu, pause and loading): night backdrop, glowing shard emblem, drifting motes of light
     static Sprite diamond, glowDot, facet, ruinsSprite, beamSprite, sideShade, bottomShade;
     // menu items: text only, lit by light (no boxes). Animated in AnimateTheme.
-    class Item { public Button b; public TextMeshProUGUI t; public Image line, l, r; public bool lit; public float k; public float baseSpacing; }
+    class Item { public Button b; public TextMeshProUGUI t; public Image line, l, r, bg; public bool lit; public float k; public float baseSpacing; }
     readonly List<Item> items = new List<Item>();
     InputAction navStick, navSubmit; bool stickHeld; float awayTime;   // VR: thumbstick + A/trigger navigation, menu follows you back
     Image artA, artB; TextMeshProUGUI artTitle; Image loadShard;      // loading slideshow
@@ -661,14 +661,17 @@ public class ShardlightMenus : MonoBehaviour
     }
     void Title(Transform parent, string title, string subtitle, Vector2 pos, float size)
     {
-        var t = Label(parent, title, size, gold, TextAlignmentOptions.Center, FontStyles.Bold); t.characterSpacing = 22; Place(t.rectTransform, pos, new Vector2(1200, size * 1.3f));
-        var st = Label(parent, subtitle, 20, textColor * .75f, TextAlignmentOptions.Center); Place(st.rectTransform, pos + new Vector2(0, -size * .85f), new Vector2(1000, 32));
+        var t = Label(parent, title, size, gold, TextAlignmentOptions.Center, FontStyles.Bold); t.characterSpacing = 10; Place(t.rectTransform, pos, new Vector2(1200, size * 1.3f));
+        var st = Label(parent, subtitle, 24, textColor * .9f, TextAlignmentOptions.Center); Place(st.rectTransform, pos + new Vector2(0, -size * .85f), new Vector2(1100, 36));
         Narrator.Say(title + ". " + subtitle);
     }
     RectTransform List(Transform parent, Vector2 pos, float width, bool centred)   // a column of text options
     {
         var l = Rect("Options", parent, pos, new Vector2(width, 420));
-        var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
+        var panelBg = l.gameObject.AddComponent<Image>(); panelBg.color = new Color(.03f, .04f, .06f, .78f); panelBg.raycastTarget = false;   // dark backing: text stays readable over any background
+        var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 6; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
+        v.padding = new RectOffset(28, 28, 20, 20);
+        var fit = l.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize; l.pivot = new Vector2(.5f, 1f); l.anchoredPosition = pos + new Vector2(0f, 210f);   // same top edge as before
         v.childAlignment = centred ? TextAnchor.UpperCenter : TextAnchor.UpperLeft;
         if (!centred)   // a thin line of light down the left, with a notch per option
         {
@@ -730,13 +733,14 @@ public class ShardlightMenus : MonoBehaviour
             if (!it.t) continue;
             it.k = Mathf.MoveTowards(it.k, it.lit ? 1f : 0f, dt * 7f);
             float k = Mathf.SmoothStep(0f, 1f, it.k);
-            it.t.color = Color.Lerp(textColor * .62f, new Color(1f, .9f, .68f), k); it.t.characterSpacing = it.baseSpacing + 2f * k;
+            it.t.color = Color.Lerp(textColor * .85f, Color.white, k); it.t.characterSpacing = it.baseSpacing;
+            if (it.bg) it.bg.color = new Color(1f, 1f, 1f, .1f * k);   // the selected row gets a soft bar behind it
             bool left = it.t.alignment == TextAlignmentOptions.Left;
             float w = Mathf.Min(it.t.preferredWidth, it.t.rectTransform.rect.width);
-            it.line.color = new Color(gold.r, gold.g, gold.b, .75f * k); it.line.rectTransform.sizeDelta = new Vector2((w + 24f) * k, 1.5f);
+            it.line.color = new Color(gold.r, gold.g, gold.b, .95f * k); it.line.rectTransform.sizeDelta = new Vector2((w + 24f) * k, 3f);
             if (left) it.line.rectTransform.anchoredPosition = new Vector2(-12f, it.line.rectTransform.anchoredPosition.y);
-            if (it.l) { it.l.color = new Color(1, 1, 1, k); it.l.rectTransform.anchoredPosition = new Vector2(left ? -26f : -(w * .5f + 34f), 0); }
-            if (it.r) { it.r.color = new Color(1, 1, 1, k); it.r.rectTransform.anchoredPosition = new Vector2(w * .5f + 34f, 0); }
+            if (it.l) { it.l.color = Color.clear; it.l.rectTransform.anchoredPosition = new Vector2(left ? -26f : -(w * .5f + 34f), 0); }
+            if (it.r) { it.r.color = Color.clear; it.r.rectTransform.anchoredPosition = new Vector2(w * .5f + 34f, 0); }
         }
     }
     static Sprite Diamond() => diamond ? diamond : diamond = Shape((u, v) => Mathf.Clamp01((1f - Mathf.Abs(u) - Mathf.Abs(v)) * 12f));
@@ -930,16 +934,16 @@ public class ShardlightMenus : MonoBehaviour
     Button Button(Transform parent, string text, UnityAction onClick)
     {
         bool left = parent.GetComponent<VerticalLayoutGroup>() && parent.GetComponent<VerticalLayoutGroup>().childAlignment == TextAnchor.UpperLeft;
-        float hgt = vr ? 60f : 56f;
+        float hgt = vr ? 70f : 62f;
         var r = Rect(text, parent, Vector2.zero, new Vector2(300, hgt));
         r.gameObject.AddComponent<LayoutElement>().preferredHeight = hgt;
         var hit = Img(r, new Color(1, 1, 1, 0f));                              // invisible, but catches the laser / mouse across the whole row
         var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = hit; b.transition = Selectable.Transition.None;
         b.onClick.AddListener(() => ShardSfx.UI(text == "Back" || text == "Resume" ? "back" : "select"));
         b.onClick.AddListener(onClick);
-        var t = Label(r, text.ToUpperInvariant(), 24, textColor * .62f, left ? TextAlignmentOptions.Left : TextAlignmentOptions.Center); Stretch(t.rectTransform);
-        t.characterSpacing = 6;
-        var it = new Item { b = b, t = t, baseSpacing = 6 };
+        var t = Label(r, text, 30, textColor * .85f, left ? TextAlignmentOptions.Left : TextAlignmentOptions.Center); Stretch(t.rectTransform);   // big, plain, high contrast: easy to read in a headset
+        t.characterSpacing = 1;
+        var it = new Item { b = b, t = t, baseSpacing = 1, bg = hit };
         it.line = Img(Rect("Underline", r), new Color(gold.r, gold.g, gold.b, 0f)); it.line.raycastTarget = false;
         var lr = it.line.rectTransform; lr.anchorMin = lr.anchorMax = new Vector2(left ? 0f : .5f, .5f); lr.pivot = new Vector2(left ? 0f : .5f, .5f); lr.anchoredPosition = new Vector2(0, -hgt * .3f);
         for (int i = 0; i < 2; i++)
