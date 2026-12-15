@@ -12,6 +12,7 @@
 //   reach:<Object>:<m>       get within <m> metres of the object with that name
 //   at:<Scene>:<x>:<z>:<m>   get within <m> metres of that spot in that scene
 //   survive:<seconds>        stay free (not captured) that long
+//   army:<waves>:<per wave>  defeat the Iron Army (ShardArmy) wave by wave
 //   shard:<Name> / talk:<NPC> / id:<objective id> / flag:<story flag>
 // If a reach/shard/talk target isn't in the level, that objective becomes "explore 30 m" instead, so the story
 // never stalls and nothing is ever passed without being played.
@@ -44,7 +45,7 @@ public class ShardMissions : MonoBehaviour
                             new Step("Push on through the storm", "explore:90") } },
         new Mission { id = "m2", chapter = "Mountain Pass", name = "THROUGH THE IRON ARMY", tagline = "Vane's army holds the pass. Get through it.", voice = "mission_m2",
             outro = "Beyond the summit, the trees close in around you.",
-            steps = new[] { new Step("Fight your way through the [army]", "survive:90"),
+            steps = new[] { new Step("Fight your way through the [Iron Army]", "army:3:4"),
                             new Step("Cross the summit", "explore:80") } },
         // ---- Chapter 3: Forest
         new Mission { id = "f1", chapter = "Forest", name = "WHERE THE CRYSTALS SING", tagline = "Follow the song through the trees.", voice = "mission_f1",
@@ -82,7 +83,7 @@ public class ShardMissions : MonoBehaviour
     static void Loaded(Scene s, LoadSceneMode m)
     {
         if (m != LoadSceneMode.Single) return;
-        hasLast = false;
+        hasLast = false; ShardArmy.ResetArmy();
         string chapter = Story.Home(s.name);
         if (Active != null && Active.chapter != chapter) Active = null;     // left the location (new game, menu, next chapter)
         if (!All.Any(x => x.chapter == chapter)) return;
@@ -157,6 +158,7 @@ public class ShardMissions : MonoBehaviour
         switch (p[0])
         {
             case "explore": return explored >= float.Parse(p[1], ci);
+            case "army": if (!ShardArmy.Running && !ShardArmy.Cleared) ShardArmy.Begin(int.Parse(p[1]), int.Parse(p[2])); return ShardArmy.Cleared;
             case "survive": return freeTime >= float.Parse(p[1], ci);
             case "visit": return gameObject.scene.name == p[1];
             case "shard": return ShardlightHUD.HasShard(p[1]);
