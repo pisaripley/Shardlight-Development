@@ -823,6 +823,7 @@ public class ShardlightMenus : MonoBehaviour
             Show(SceneManager.GetActiveScene().name == mainMenuScene || isMainMenu ? Screen.Main : Screen.Pause);
             yield break;
         }
+        yield return ShardAudioFade.Out();                     // sound fades out before the scene changes (fades back in when it opens)
         if (vr && Camera.main)   // VR: only the loading pictures, floating in darkness (no frozen world around them)
         {
             var c = Camera.main; c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = Color.black; c.cullingMask = 1 << 5;
