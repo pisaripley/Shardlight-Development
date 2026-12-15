@@ -164,6 +164,7 @@ public class ShardlightInteractable : MonoBehaviour, IInteractable
 
     void Eat()
     {
+        ShardSfx.Eat(name);
         ShardlightHUD.Heal(heal);
         ShardlightHUD.Stamina = Mathf.Clamp01(ShardlightHUD.Stamina + stamina);
         ShardlightHUD.PlayChime(5);

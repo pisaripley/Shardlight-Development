@@ -56,6 +56,6 @@ public class ShardlightSceneMusic : MonoBehaviour
     static void MuteGeneratedScore()
     {
         foreach (var s in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
-            if (s && s.gameObject.name == "Score") s.volume = 0f;
+            if (s && (s.gameObject.name == "Score" || (s.clip && (s.clip.name.EndsWith("_Explore") || s.clip.name.EndsWith("_Tension"))))) s.volume = 0f;   // old drum-led tracks
     }
 }

@@ -483,7 +483,7 @@ public class ShardlightMenus : MonoBehaviour
                 break;
         }
         if (items.Count > 0 && EventSystem.current) EventSystem.current.SetSelectedGameObject(items[0].b.gameObject);   // stick / keys / gamepad start on the first option
-        if (s != Screen.Loading) ShardlightHUD.PlayChime(7);
+        if (s != Screen.Loading) ShardSfx.UI(s == Screen.None ? "back" : "open");
     }
 
     // ---------------------------------------------------------------- dialogue
@@ -917,7 +917,7 @@ public class ShardlightMenus : MonoBehaviour
         r.gameObject.AddComponent<LayoutElement>().preferredHeight = hgt;
         var hit = Img(r, new Color(1, 1, 1, 0f));                              // invisible, but catches the laser / mouse across the whole row
         var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = hit; b.transition = Selectable.Transition.None;
-        b.onClick.AddListener(() => ShardlightHUD.PlayChime(7));
+        b.onClick.AddListener(() => ShardSfx.UI(text == "Back" || text == "Resume" ? "back" : "select"));
         b.onClick.AddListener(onClick);
         var t = Label(r, text.ToUpperInvariant(), 24, textColor * .62f, left ? TextAlignmentOptions.Left : TextAlignmentOptions.Center); Stretch(t.rectTransform);
         t.characterSpacing = 6;
@@ -939,7 +939,7 @@ public class ShardlightMenus : MonoBehaviour
             e.callback.AddListener(_ =>
             {
                 if (lit && type == EventTriggerType.PointerEnter && EventSystem.current) EventSystem.current.SetSelectedGameObject(r.gameObject);   // pointing = selecting, so only one option is ever lit
-                if (lit && !it.lit) { Narrator.Say(text); ShardlightHUD.PlayChime(7); }
+                if (lit && !it.lit) { Narrator.Say(text); ShardSfx.UI("move"); }
                 it.lit = lit;
             });
             et.triggers.Add(e);

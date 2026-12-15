@@ -73,3 +73,39 @@ public class WatcherFreeze : MonoBehaviour
         return b;
     }
 }
+
+/// Fair start: when a level loads (or you respawn), any golem standing within 25 m of you is walked back to at least
+/// 30 m away, out of sight, so nothing can spot you the moment you arrive. Runs in every level.
+public static class GolemFairStart
+{
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot() { SceneManager.sceneLoaded -= Loaded; SceneManager.sceneLoaded += Loaded; Loaded(SceneManager.GetActiveScene(), LoadSceneMode.Single); }
+    static void Loaded(Scene s, LoadSceneMode m) { if (m == LoadSceneMode.Single) new GameObject("Golem Fair Start").AddComponent<Runner>(); }
+
+    class Runner : MonoBehaviour
+    {
+        System.Collections.IEnumerator Start()
+        {
+            yield return new WaitForSeconds(.5f);                   // after the player is placed (checkpoint, door, start)
+            var cam = Camera.main;
+            if (cam)
+            {
+                var you = cam.transform.position;
+                foreach (var g in FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None))
+                {
+                    if (Vector3.Distance(g.transform.position, you) > 25f) continue;
+                    var agent = g.GetComponent<NavMeshAgent>();
+                    for (int i = 0; i < 24; i++)
+                    {
+                        var away = (g.transform.position - you); away.y = 0f; if (away.sqrMagnitude < .1f) away = Vector3.forward;
+                        var p = you + Quaternion.Euler(0f, (i % 8) * 45f, 0f) * away.normalized * (30f + i * 2f);
+                        if (!NavMesh.SamplePosition(p, out var hit, 6f, NavMesh.AllAreas) || Vector3.Distance(hit.position, you) < 28f) continue;
+                        if (agent && agent.isOnNavMesh) agent.Warp(hit.position); else g.transform.position = hit.position;
+                        break;
+                    }
+                }
+            }
+            Destroy(gameObject);
+        }
+    }
+}

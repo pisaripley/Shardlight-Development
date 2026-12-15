@@ -16,6 +16,7 @@ public static class ShardComposer
     const int Rate = 32000;
     // D minor, four seconds a chord (60 bpm): i - VI - III - VII - iv - VI - i/5 - V
     static int[][] Chords;
+    static bool Epic;                                              // level music: low drone + horn-like strings (Nordic, solemn)
     static float ChordLen = 4f;
     static readonly int[][] ChordsA =
     {
@@ -38,16 +39,16 @@ public static class ShardComposer
     // Each level's music: slow, minor, no drums. (scene, chords, transpose, seconds per chord, piano density, swell)
     static readonly (string scene, bool b, int tr, float len, float piano, bool swell)[] Scenes =
     {
-        ("Prologue Castle", false, 0, 5f, .45f, false), ("Castle Interior", true, -2, 6f, .3f, false),
-        ("Mountain Pass", true, -5, 4f, .2f, true),     ("Forest", false, 2, 4f, .55f, false),
-        ("Ancient Ruins", true, -1, 5f, .35f, false),   ("Ruins Castle Interior", true, -3, 6f, .25f, false),
-        ("Climax Ancient Ruins", false, 0, 3.5f, .6f, true), ("Castle Keep", false, 0, 5f, .45f, false), ("Ruins Interior", true, -1, 5f, .35f, false),
+        ("Prologue Castle", false, 0, 7f, .18f, false), ("Castle Interior", true, -2, 8f, .12f, false),
+        ("Mountain Pass", true, -5, 7f, .1f, true),     ("Forest", false, 2, 7f, .22f, false),
+        ("Ancient Ruins", true, -1, 8f, .15f, false),   ("Ruins Castle Interior", true, -3, 8f, .1f, false),
+        ("Climax Ancient Ruins", false, 0, 6f, .25f, true), ("Castle Keep", false, 0, 7f, .18f, false), ("Ruins Interior", true, -1, 8f, .15f, false),
     };
 
     [MenuItem("Tools/Shard/Audio/Compose Level Music")]
     public static void SceneThemes()
     {
-        int seed = 31;
+        int seed = 31; Epic = true;
         foreach (var t in Scenes)
         {
             Use(t.b ? ChordsB : ChordsA, t.tr, t.len);
@@ -59,7 +60,7 @@ public static class ShardComposer
             for (int i = 0; i < m; i++) { float k = i / (float)m; o[i] = buf[n + i] * (1f - k) + buf[i] * k; }
             Write("Assets/Resources/Music/" + t.scene + ".wav", o);
         }
-        Use(ChordsA, 0, 4f);
+        Use(ChordsA, 0, 4f); Epic = false;
         AssetDatabase.Refresh();
     }
 
@@ -154,10 +155,20 @@ public static class ShardComposer
                         float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(k));                  // raised arch: chords melt into each other
                         float x = ph + 2f * Mathf.PI * fd * t;
                         float tone = Mathf.Sin(x) + .3f * Mathf.Sin(2f * x) + .12f * Mathf.Sin(3f * x);
+                        if (Epic) tone += .2f * Mathf.Sin(4f * x) + .12f * Mathf.Sin(5f * x) + .06f * Mathf.Sin(6f * x);   // brassy, like low horns
                         float breath = 1f + .08f * Mathf.Sin(2f * Mathf.PI * .13f * t + v);
                         o[i] += tone * env * env * gain * .5f * breath * padLevel(t);
                     }
                 }
+            }
+        }
+        if (Epic)   // a low drone on the key's root and fifth, slowly swelling, under everything
+        {
+            float r = Hz(Chords[0][0] - 12), fifth = r * 1.5f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, sw = .6f + .4f * Mathf.Sin(2f * Mathf.PI * t / 23f), fade = Mathf.Clamp01(t / 3f);
+                o[i] += (Mathf.Sin(2f * Mathf.PI * r * t) + .35f * Mathf.Sin(4f * Mathf.PI * r * t) + .5f * Mathf.Sin(2f * Mathf.PI * fifth * t)) * .07f * sw * fade;
             }
         }
         foreach (var nt in piano)

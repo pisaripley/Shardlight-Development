@@ -632,7 +632,7 @@ public sealed class WristInventory : MonoBehaviour
         if (t) DrinkNow();
         busy = false;
     }
-    void DrinkNow() { string id = heldId; PutAway(); Consume(id); ShardlightHUD.Heal(.4f); ShardlightHUD.ShowHint("You feel {restored}.", 2f); }
+    void DrinkNow() { ShardSfx.Eat(heldId ?? "potion"); string id = heldId; PutAway(); Consume(id); ShardlightHUD.Heal(.4f); ShardlightHUD.ShowHint("You feel {restored}.", 2f); }
     void Shoot(Vector3 pos, Vector3 dir, float speed = 35f) { if (arrows <= 0) { Empty(); return; } arrows--; Arrow(pos, dir, speed); Noise(pos, 5f); }   // the bow's twang
     /// Golems within radius of this spot hear it and turn toward the player (who made it), sharper for a while.
     public static void Noise(Vector3 at, float radius)
@@ -687,10 +687,11 @@ public sealed class WristInventory : MonoBehaviour
     }
     void Blast(Vector3 from, Vector3 at, float radius, float force, string kind)   // push loose objects away and tell them they were hit
     {
-        var seen = new HashSet<GameObject>();
+        var seen = new HashSet<GameObject>(); bool sounded = false;
         foreach (var c in Physics.OverlapSphere(at, radius, ~0, QueryTriggerInteraction.Ignore))
         {
             if (ShardlightHUD.IsPlayer(c) || !seen.Add(Damageable.Root(c))) continue;
+            if (!sounded && !c.isTrigger) { sounded = true; ShardSfx.Hit(kind, c, c.ClosestPoint(at)); }   // sword vs arrow, stone vs wood vs metal
             if (c.attachedRigidbody && !c.attachedRigidbody.isKinematic) c.attachedRigidbody.AddExplosionForce(force, from, radius + 2f, .3f, ForceMode.Impulse);
             float falloff = kind == "bomb" ? 1f - Mathf.Clamp01(Vector3.Distance(c.ClosestPoint(at), at) / radius) * .7f : 1f;
             Damageable.Hit(c, DamageOf(kind) * falloff);
@@ -701,7 +702,7 @@ public sealed class WristInventory : MonoBehaviour
             if (!g.isActiveAndEnabled || seen.Contains(g.gameObject)) continue;
             var b = Damageable.Body(g.gameObject);
             float d = Vector3.Distance(b.ClosestPoint(at), at);
-            if (d <= radius) Damageable.HitObject(g.gameObject, DamageOf(kind) * (kind == "bomb" ? 1f - d / radius * .7f : 1f));
+            if (d <= radius) { if (!sounded) { sounded = true; ShardSfx.Hit(kind, g.GetComponentInChildren<Collider>(), b.ClosestPoint(at)); } Damageable.HitObject(g.gameObject, DamageOf(kind) * (kind == "bomb" ? 1f - d / radius * .7f : 1f)); }
         }
     }
     // Golems often have no collider (the NavMeshAgent isn't one), so arrows and swings went straight through.

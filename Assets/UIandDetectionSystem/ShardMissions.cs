@@ -180,8 +180,11 @@ public class ShardMissions : MonoBehaviour
     static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
 
     // ------------------------------------------------------------------------- title cards (letterboxed)
+    /// True while a title card is up: golems don't notice you then.
+    public static bool Grace { get; private set; }
     public static IEnumerator Card(string title, string subtitle, float seconds)
     {
+        Grace = true;
         var cam = Camera.main; bool vr = UnityEngine.XR.XRSettings.isDeviceActive;
         var go = new GameObject("Mission Card", typeof(RectTransform)); var canvas = go.AddComponent<Canvas>();
         if (vr && cam)
@@ -198,6 +201,7 @@ public class ShardMissions : MonoBehaviour
         Narrator.Say(title + ". " + subtitle);
         for (float k = 0; k < 1f; k += Time.unscaledDeltaTime / .6f) { group.alpha = k; yield return null; }
         group.alpha = 1f; yield return new WaitForSecondsRealtime(seconds);
+        Grace = false;
         for (float k = 1; k > 0f; k -= Time.unscaledDeltaTime / .8f) { if (!go) yield break; group.alpha = k; yield return null; }
         Destroy(go);
     }

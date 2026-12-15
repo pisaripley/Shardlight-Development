@@ -28,6 +28,7 @@ public class ShardNPC : MonoBehaviour
         if (anim) foreach (var p in anim.parameters) { hasSpeed |= p.name == "Speed"; hasTalking |= p.name == "Talking"; hasTalk |= p.name == "Talk"; }
         home = target = transform.position; wait = Random.Range(0f, pauseMax);
         if (head) headRest = head.localRotation;
+        if (GetComponent<NPCDialogue>()) { var talk = gameObject.AddComponent<SphereCollider>(); talk.isTrigger = true; talk.radius = 1.8f; talk.center = Vector3.up; }   // easy to talk to: aim anywhere near them
         bodyRest = transform.localScale;
     }
 

@@ -40,7 +40,6 @@ public class ShardlightMenuMusic : MonoBehaviour
 
     void Awake()
     {
-        if (!intro && !loop) loop = Resources.Load<AudioClip>("Music/MenuCalm_Loop");   // the calm theme first (no intro needed)
         if (!intro && !loop) { intro = Resources.Load<AudioClip>("Music/MenuMusic_Intro"); loop = Resources.Load<AudioClip>("Music/MenuMusic_Loop"); }
         if (!loop) Debug.Log("Menu music: no clip found. Put MenuMusic_Loop (and optionally MenuMusic_Intro) in Assets/Resources/Music.");
         a = Source(out muffleA); b = Source(out muffleB);

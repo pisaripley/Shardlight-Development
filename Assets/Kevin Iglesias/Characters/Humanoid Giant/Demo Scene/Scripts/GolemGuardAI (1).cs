@@ -104,10 +104,11 @@ public class GolemGuardAI : MonoBehaviour
         float dist = Vector3.Distance(transform.position, pp);
         float hear = hearingRadius * Mathf.Clamp(new Vector2(vel.x, vel.z).magnitude / 2.5f, 0f, 1.5f);   // creeping is quiet
         if (dist <= hear && Blocked(transform.position + Vector3.up * 1.5f, pp + Vector3.up * 1f)) hear *= wallMuffle;   // walls muffle footsteps
-        bool seen = CanSee(), heard = dist <= hear;
+        bool grace = Time.timeSinceLevelLoad < 12f || ShardMissions.Grace;   // never spotted in the first seconds of a level or during a mission card
+        bool seen = !grace && CanSee(), heard = !grace && dist <= hear;
         if (seen || heard)
         {
-            suspicion += suspicionRate * WantedSystem.SuspicionMultiplier * (Alert ? 2f : 1f) * Mathf.Lerp(1f, .6f, ShardlightHUD.Spirit) * (seen ? 1f : .5f) * Mathf.Lerp(2.5f, .6f, dist / viewDistance) * Time.deltaTime;
+            suspicion += suspicionRate * WantedSystem.SuspicionMultiplier * (Alert ? 2f : 1f) * Mathf.Lerp(1f, .6f, ShardlightHUD.Spirit) * (seen ? 1f : .5f) * Mathf.Lerp(.55f, .25f, dist / viewDistance) * Time.deltaTime;   // seen up close: about a second to react; far: a few seconds
             if (seen) WantedSystem.ReportSeen();
             lastKnown = pp; lost = 0f;
         }
