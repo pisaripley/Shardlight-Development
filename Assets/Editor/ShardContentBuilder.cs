@@ -88,6 +88,8 @@ public static class ShardContentBuilder
         if (to.sqrMagnitude > .01f) go.transform.rotation = Quaternion.LookRotation(to);
         var anim = go.GetComponentInChildren<Animator>();
         if (anim && anim.isHuman) { ArmDown(anim, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, -1f); ArmDown(anim, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, 1f); }
+        var ctrl = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Animations/NPCController.controller");
+        if (anim && ctrl) { anim.runtimeAnimatorController = ctrl; anim.applyRootMotion = false; }   // idle + walk, blended by speed
         if (!go.GetComponent<Collider>()) { var c = go.AddComponent<CapsuleCollider>(); c.height = 1.9f; c.radius = .35f; c.center = new Vector3(0f, .95f, 0f); }
         var d = go.AddComponent<NPCDialogue>(); d.npcName = name; d.lines = lines;
         var n = go.AddComponent<ShardNPC>(); n.mode = ShardNPC.Mode.Wander; n.wanderRadius = 5f; n.walkSpeed = .9f; n.noticeDistance = 3.5f;

@@ -16,6 +16,7 @@ public static class ShardMap
 
     static Texture2D tex; static Vector2 centre; static float size; static string loadedFor;
     static RawImage mini; static RectTransform full, fullImage, arrow, objPin, objDot; static TextMeshProUGUI title;
+    static readonly System.Collections.Generic.List<(RectTransform dot, Transform door)> doorDots = new System.Collections.Generic.List<(RectTransform, Transform)>();
     static readonly System.Collections.Generic.List<RectTransform> pins = new System.Collections.Generic.List<RectTransform>();
 
     static bool Load()
@@ -43,6 +44,12 @@ public static class ShardMap
         mini = go.AddComponent<RawImage>(); mini.texture = tex; mini.raycastTarget = false; mini.color = new Color(1f, 1f, 1f, .62f);
         objDot = Rect("Objective", radarWorld, new Vector2(.5f, .5f), Vector2.zero, new Vector2(16f, 16f));   // yellow diamond: where to go
         objDot.gameObject.AddComponent<Image>().color = ShardObjectiveMarker.Yellow; objDot.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        doorDots.Clear();
+        foreach (var d in Object.FindObjectsByType<LocationDoor>(FindObjectsSortMode.None))   // blue squares: ways into other places
+        {
+            var dd = Rect("Door", radarWorld, new Vector2(.5f, .5f), Vector2.zero, new Vector2(13f, 13f));
+            dd.gameObject.AddComponent<Image>().color = LocationDoor.Blue; doorDots.Add((dd, d.transform));
+        }
     }
 
     /// Called by the HUD each frame with the radar's scale (UI pixels per metre).
@@ -51,6 +58,8 @@ public static class ShardMap
         if (!mini) return;
         mini.rectTransform.anchoredPosition = new Vector2(centre.x - viewer.x, centre.y - viewer.z) * ppm;
         mini.rectTransform.sizeDelta = Vector2.one * size * ppm;
+        foreach (var (dot, door) in doorDots)
+            if (dot && door) dot.anchoredPosition = Vector2.ClampMagnitude(new Vector2(door.position.x - viewer.x, door.position.z - viewer.z) * ppm, 108f);
         if (objDot)
         {
             var t = ShardObjectiveMarker.Target; objDot.gameObject.SetActive(t.HasValue);
@@ -127,6 +136,11 @@ public static class ShardMap
             var img = pin.gameObject.AddComponent<Image>(); img.color = new Color(1f, .78f, .2f);
             pin.localRotation = Quaternion.Euler(0f, 0f, 45f);
             pins.Add(pin);
+        }
+        foreach (var d in Object.FindObjectsByType<LocationDoor>(FindObjectsSortMode.None))
+        {
+            var pin = Rect("Door", fullImage, new Vector2(.5f, .5f), ToMap(d.transform.position), new Vector2(24f, 24f));
+            pin.gameObject.AddComponent<Image>().color = LocationDoor.Blue; pins.Add(pin);
         }
         arrow.SetAsLastSibling();
     }

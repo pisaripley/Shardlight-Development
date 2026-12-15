@@ -17,7 +17,7 @@ public class ShardNPC : MonoBehaviour
     [Tooltip("Stop and face the player within this distance.")] public float noticeDistance = 3.5f;
     [Tooltip("The part that nods while talking (head bone). Empty = the whole body sways.")] public Transform head;
 
-    Animator anim; NavMeshAgent agent; Vector3 home, target; float wait, talkUntil, speed; int routeIndex;
+    Animator anim; NavMeshAgent agent; Vector3 home, target; float wait, talkUntil, speed, pace; int routeIndex;
     Quaternion headRest; Vector3 bodyRest; bool hasSpeed, hasTalking, hasTalk;
 
     void Start()
@@ -46,7 +46,7 @@ public class ShardNPC : MonoBehaviour
         else if (mode != Mode.Idle) Walk();
 
         speed = Mathf.Lerp(speed, (transform.position - before).magnitude / Mathf.Max(Time.deltaTime, 1e-4f) + (agent ? agent.velocity.magnitude : 0f), Time.deltaTime * 8f);
-        if (anim) { if (hasSpeed) anim.SetFloat("Speed", speed); if (hasTalking) anim.SetBool("Talking", talking); }
+        if (anim) { if (hasSpeed) anim.SetFloat("Speed", speed, .2f, Time.deltaTime); if (hasTalking) anim.SetBool("Talking", talking); }
         Procedural(talking);
     }
 
@@ -56,8 +56,12 @@ public class ShardNPC : MonoBehaviour
         Vector3 flat = target - transform.position; flat.y = 0f;
         if (flat.magnitude < .4f) { wait = Random.Range(pauseMin, pauseMax); target = Next(); if (agent) agent.SetDestination(target); return; }
         if (agent) { if (agent.isStopped) agent.isStopped = false; return; }
-        Face(target, 3f);
-        transform.position += transform.forward * walkSpeed * Time.deltaTime;
+        // ease in and out: turn toward the target first, speed up gently, slow down on arrival
+        Face(target, 2.5f);
+        float facing = Mathf.Clamp01(Vector3.Dot(transform.forward, flat.normalized));
+        float want = walkSpeed * facing * facing * Mathf.Clamp01(flat.magnitude / 1.2f);
+        pace = Mathf.MoveTowards(pace, want, Time.deltaTime * walkSpeed * 1.5f);
+        transform.position += transform.forward * pace * Time.deltaTime;
     }
 
     Vector3 Next()
@@ -69,7 +73,7 @@ public class ShardNPC : MonoBehaviour
         return p;
     }
 
-    void Stop() { if (agent && !agent.isStopped) agent.isStopped = true; }
+    void Stop() { pace = Mathf.MoveTowards(pace, 0f, Time.deltaTime * 2f); if (pace > 0f) transform.position += transform.forward * pace * Time.deltaTime; if (agent && !agent.isStopped) agent.isStopped = true; }
 
     void Face(Vector3 p, float rate)
     {

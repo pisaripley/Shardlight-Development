@@ -15,7 +15,8 @@ public class LocationDoor : MonoBehaviour
     public string label = "Enter the castle";
 
     static string arrivingFrom; static float arrivedAt;
-    Transform ring; Light glow; bool busy;
+    Transform ring; Light glow; bool busy; Material beamMat;
+    public static readonly Color Blue = new Color(.35f, .7f, 1f);
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot() { SceneManager.sceneLoaded -= Loaded; SceneManager.sceneLoaded += Loaded; }
@@ -42,11 +43,18 @@ public class LocationDoor : MonoBehaviour
         GetComponent<BoxCollider>().isTrigger = true;
         // the marker: a soft ring on the floor, a faint column of light, a gentle glow
         var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color"));
-        var c = new Color(1f, .85f, .5f);
+        var c = Blue;
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c); else mat.color = c;
         var r = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(r.GetComponent<Collider>());
         r.name = "Marker"; r.transform.SetParent(transform, false); r.transform.localPosition = new Vector3(0f, .03f, 0f); r.transform.localScale = new Vector3(1.6f, .01f, 1.6f);
         r.GetComponent<Renderer>().sharedMaterial = mat; ring = r.transform;
+        // a tall blue beam: "this way to another place" (yellow beams are objectives)
+        var sh = Shader.Find("Universal Render Pipeline/Unlit");
+        beamMat = new Material(sh ? sh : Shader.Find("Sprites/Default"));
+        if (sh) { beamMat.SetFloat("_Surface", 1f); beamMat.SetFloat("_Blend", 2f); beamMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); beamMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One); beamMat.SetFloat("_ZWrite", 0f); beamMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); beamMat.renderQueue = 3000; }
+        var b = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(b.GetComponent<Collider>());
+        b.name = "Beam"; b.transform.SetParent(transform, false); b.transform.localPosition = Vector3.up * 4f; b.transform.localScale = new Vector3(1.6f, 4f, 1.6f);
+        var br = b.GetComponent<Renderer>(); br.sharedMaterial = beamMat; br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; br.receiveShadows = false;
         var lg = new GameObject("Glow"); lg.transform.SetParent(transform, false); lg.transform.localPosition = new Vector3(0f, 1.2f, 0f);
         glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = c; glow.range = 4f; glow.intensity = 1.2f; glow.shadows = LightShadows.None;
     }
@@ -56,6 +64,7 @@ public class LocationDoor : MonoBehaviour
         float p = .5f + .5f * Mathf.Sin(Time.time * 1.6f);            // slow breathing, never a flash
         if (ring) ring.localScale = new Vector3(1.5f + .2f * p, .01f, 1.5f + .2f * p);
         if (glow) glow.intensity = .8f + .6f * p;
+        if (beamMat) { var bc = Blue; bc.a = .22f + .1f * p; beamMat.color = bc; if (beamMat.HasProperty("_BaseColor")) beamMat.SetColor("_BaseColor", bc); }
         var cam = Camera.main;
         if (cam && Vector3.Distance(cam.transform.position, transform.position) < 4f) ShardlightHUD.SetContext(label);
     }
