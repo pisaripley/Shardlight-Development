@@ -75,7 +75,8 @@ public class ShardlightSoundtrack : MonoBehaviour
 
     void Start()
     {
-        explore = Source(Clip(exploreTrack), true, 0f); tension = Source(Clip(tensionTrack), true, 0f);
+        // Old explore/tension music removed: each level's music now comes from Resources/Music (ShardlightSceneMusic).
+        explore = Source(null, true, 0f); tension = Source(null, true, 0f);
         double at = AudioSettings.dspTime + .2;                         // start both layers on the same sample so they stay in time
         if (explore.clip) explore.PlayScheduled(at);
         if (tension.clip) tension.PlayScheduled(at);

@@ -48,7 +48,7 @@ public sealed class ShardlightAudio : MonoBehaviour
         music.clip = Score(biome);
         music.loop = true;
         music.volume = .18f;
-        music.Play();
+        /* music.Play(); old generated score removed: level music comes from Resources/Music */
         if (area != "MainMenu")
         {
             footsteps = Source("Footsteps", 1);
