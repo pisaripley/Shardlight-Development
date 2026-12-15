@@ -35,6 +35,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/GAME SCENES/Ruins Interior.unity
     guid: 3e123787f117b4f41b42fc41f6b59dc4
+  - enabled: 1
+    path: Assets/GAME SCENES/Ancient Ruins.unity
+    guid: b731607d2e0a1694284d56a498b81c43
   m_configObjects:
     Unity.XR.Oculus.Settings: {fileID: 11400000, guid: bfa1182bd221b4ca89619141f66f1260, type: 2}
     Unity.XR.WindowsMR.Settings: {fileID: 11400000, guid: dc5a169419fa04987b057f65238cf3ba, type: 2}
