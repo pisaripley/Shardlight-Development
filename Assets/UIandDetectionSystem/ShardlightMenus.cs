@@ -24,7 +24,7 @@ public class ShardlightMenus : MonoBehaviour
     public string firstScene = "Forest", mainMenuScene = "MainMenu";
     [Header("Look")]
     public TMP_FontAsset font;
-    public Color gold = new Color(1f, .82f, .42f), panel = new Color(.08f, .07f, .09f, .94f), textColor = new Color(.97f, .94f, .87f);
+    public Color gold = new Color(.9f, .8f, .6f), panel = new Color(.06f, .07f, .09f, .94f), textColor = new Color(.9f, .91f, .93f);   // muted candle-gold on cool night: calm, serious
     [Header("VR")]
     public float vrDistance = 1.3f, vrScale = .0011f;
     [Tooltip("VR: if you turn away from an open menu, it glides back in front of you after this many seconds.")] public float vrRecenterAfter = .8f;
@@ -577,17 +577,17 @@ public class ShardlightMenus : MonoBehaviour
     // ---------------------------------------------------------------- theme: night sky, shard emblem, motes of light
     void Backdrop(float darkness, bool emblem, bool ruins)
     {
-        Stretch(Img(Rect("Night", page), new Color(.025f, .027f, .045f, darkness)).rectTransform);
-        var glow = Img(Rect("Glow", page), new Color(gold.r, gold.g, gold.b, .10f)); glow.sprite = Glow(); glow.raycastTarget = false; Place(glow.rectTransform, new Vector2(0, 230), new Vector2(1300, 1000));
+        Stretch(Img(Rect("Night", page), new Color(.02f, .028f, .05f, darkness)).rectTransform);
+        var glow = Img(Rect("Glow", page), new Color(.62f, .72f, .95f, .07f));   // moonlight, not firelight glow.sprite = Glow(); glow.raycastTarget = false; Place(glow.rectTransform, new Vector2(0, 230), new Vector2(1300, 1000));
         if (ruins)   // broken towers and arches on the horizon, only their tops catching the light
         {
             var r = Img(Rect("Ruins", page), Color.white); r.sprite = Ruins(); r.raycastTarget = false;
             var rt = r.rectTransform; rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(1, 0); rt.pivot = new Vector2(.5f, 0); rt.anchoredPosition = Vector2.zero; rt.sizeDelta = new Vector2(0, 330);
         }
-        Motes(22, 720f, 470f);
+        Motes(14, 720f, 470f);   // fewer, quieter
         if (!emblem) return;
-        var beam = Img(Rect("Beam", page), new Color(1f, .85f, .55f, .5f)); beam.sprite = Beam(); beam.raycastTarget = false; Place(beam.rectTransform, new Vector2(0, 390), new Vector2(120, 340));
-        var halo = Img(Rect("Halo", page), new Color(1f, .85f, .55f, .45f)); halo.sprite = Glow(); halo.raycastTarget = false; Place(halo.rectTransform, new Vector2(0, 280), new Vector2(300, 300)); emblemHalo = halo;
+        var beam = Img(Rect("Beam", page), new Color(.85f, .82f, .75f, .32f)); beam.sprite = Beam(); beam.raycastTarget = false; Place(beam.rectTransform, new Vector2(0, 390), new Vector2(120, 340));
+        var halo = Img(Rect("Halo", page), new Color(.85f, .82f, .72f, .3f)); halo.sprite = Glow(); halo.raycastTarget = false; Place(halo.rectTransform, new Vector2(0, 280), new Vector2(300, 300)); emblemHalo = halo;
         var shard = Img(Rect("Emblem", page), Color.white); shard.sprite = Facet(); shard.raycastTarget = false; Place(shard.rectTransform, new Vector2(0, 280), new Vector2(64, 132));
     }
     // Shards of glass falling slowly through the dark. Each one tumbles, so it catches the light as it turns toward you:

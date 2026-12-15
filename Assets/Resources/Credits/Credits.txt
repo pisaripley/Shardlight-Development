@@ -4,10 +4,10 @@
 #   One card per line:        Role | Name, Name, Name
 #   A note instead of a name: Role | (We checked.)
 #   [Section] starts a new section (its name shows small above the cards).
-#   @2:30 at the start of a line pins that card to that moment in the song.
+#   @2:30 at the start of a line pins that card to that moment in the music.
 #   Lines starting with # are ignored.
 #
-#   Special sections: [intro] plays over the opening piano, [hook] lands with the vocals, [end] closes it out.
+#   Special sections: [intro] plays over the opening piano, [hook] lands as the strings swell, [end] closes it out.
 
 [intro]
 title | SHARD
@@ -63,10 +63,10 @@ Head Chefs at Sous Chef Games | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jona
 Microwave Operator | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
 
 [hook]
-@2:24.2 Throw your ones up for | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
-@2:30 Special Thanks | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
-@2:34.6 For putting up with | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
-@2:41.1 And | (you, for playing.)
+With gratitude to | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+Special Thanks | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+For putting up with | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron
+And | (you, for playing.)
 
 [end]
 SHARD | (Thank you for playing.)

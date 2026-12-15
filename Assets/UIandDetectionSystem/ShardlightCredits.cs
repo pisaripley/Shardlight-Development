@@ -77,7 +77,7 @@ public class ShardlightCredits : MonoBehaviour
         foreach (var a in FindObjectsByType<AudioSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (a.isPlaying) { a.Pause(); paused.Add(a); }   // menu music and ambience wait until the credits are over
         src = gameObject.AddComponent<AudioSource>(); src.playOnAwake = false; src.spatialBlend = 0f; src.volume = musicVolume;
-        src.ignoreListenerPause = true; src.clip = Resources.Load<AudioClip>("Credits/CreditsTheme");
+        src.ignoreListenerPause = true; src.clip = Resources.Load<AudioClip>("Credits/CreditsCalm") ?? Resources.Load<AudioClip>("Credits/CreditsTheme");   // the calm theme first
         if (src.clip) src.Play(); else Debug.Log("Credits: no song at Resources/Credits/CreditsTheme, running silent.");
 
         BuildCanvas();
@@ -138,7 +138,7 @@ public class ShardlightCredits : MonoBehaviour
     }
     void ReadBeats()
     {
-        var file = Resources.Load<TextAsset>("Credits/CreditsBeats"); if (!file) { beats = new float[0]; return; }
+        var file = Resources.Load<TextAsset>(Resources.Load<AudioClip>("Credits/CreditsCalm") ? "Credits/CreditsCalmBeats" : "Credits/CreditsBeats"); if (!file) { beats = new float[0]; return; }
         foreach (var raw in file.text.Split('\n'))
         {
             var p = raw.Trim().Split(' '); if (p.Length < 2 || p[0].StartsWith("#")) continue;
