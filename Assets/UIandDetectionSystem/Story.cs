@@ -45,7 +45,7 @@ public static class Story
     }
     public static void DeleteSlot(int slot)
     {
-        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw", "time" }) PlayerPrefs.DeleteKey(Prefix(slot) + k);
+        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw", "time", "inv" }) PlayerPrefs.DeleteKey(Prefix(slot) + k);
         PlayerPrefs.Save();
     }
 
@@ -65,7 +65,7 @@ public static class Story
 
     public static void Continue()
     {
-        RestoreShards();
+        RestoreShards(); RestoreInventory();
         Load(SavedChapter);
     }
 
@@ -101,7 +101,25 @@ public static class Story
         var f = typeof(ShardlightHUD).GetField("shards", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
         return f != null ? f.GetValue(null) as List<string> : null;
     }
-    public static void SaveShards() { var s = HudShards(); if (s != null) { PlayerPrefs.SetString(K + "shards", string.Join(",", s)); PlayerPrefs.Save(); } }
+    public static void SaveShards() { var s = HudShards(); if (s != null) PlayerPrefs.SetString(K + "shards", string.Join(",", s)); SaveInventory(); PlayerPrefs.Save(); }
+
+    // ---------------------------------------------------------------- satchel (saved with the shards)
+    const char Field = '\u001f', Entry = '\u001e';
+    static void SaveInventory()
+    {
+        var parts = new List<string>();
+        foreach (var i in Inventory.Items) parts.Add(i.id + Field + i.name + Field + i.description);
+        PlayerPrefs.SetString(K + "inv", string.Join(Entry.ToString(), parts));
+    }
+    public static void RestoreInventory()
+    {
+        Inventory.Clear();
+        foreach (var e in PlayerPrefs.GetString(K + "inv", "").Split(Entry))
+        {
+            var f = e.Split(Field); if (f.Length < 3 || f[0].Length == 0) continue;
+            Inventory.Add(f[0], f[1], f[2], false);           // quietly, no pickup message
+        }
+    }
     public static void RestoreShards()
     {
         var s = HudShards(); if (s == null) return;
