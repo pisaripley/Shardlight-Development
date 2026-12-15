@@ -95327,6 +95327,39 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 367071736}
   m_Mesh: {fileID: -5981787520476462469, guid: 11a4ca19d1a0ba74d903e3299e73afe0, type: 2}
+--- !u!1 &367281055
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 367281056}
+  m_Layer: 0
+  m_Name: Location Doors (Shard)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &367281056
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 367281055}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1255031928}
+  - {fileID: 1700310552}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &367705944
 GameObject:
   m_ObjectHideFlags: 0
@@ -337705,6 +337738,59 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 669468262020476414, guid: c5f5b4e586e93d341bb95a6449a7a3b9, type: 3}
   m_PrefabInstance: {fileID: 1254861652}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1255031927
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1255031928}
+  - component: {fileID: 1255031929}
+  m_Layer: 0
+  m_Name: Gate Seal
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 8
+  m_IsActive: 1
+--- !u!4 &1255031928
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1255031927}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -1.95, y: 2.5, z: -20.8}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 367281056}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!65 &1255031929
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1255031927}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 6.5, y: 5, z: 0.6}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &1255046780
 GameObject:
   m_ObjectHideFlags: 0
@@ -461800,6 +461886,74 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1700167600}
   m_Mesh: {fileID: -3587347732593595867, guid: 11a4ca19d1a0ba74d903e3299e73afe0, type: 2}
+--- !u!1 &1700310551
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1700310552}
+  - component: {fileID: 1700310554}
+  - component: {fileID: 1700310553}
+  m_Layer: 0
+  m_Name: Door to Ruins Castle Interior
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1700310552
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1700310551}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: 1, z: -0, w: 0}
+  m_LocalPosition: {x: -1.95, y: 0, z: -23.199999}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 367281056}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1700310553
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1700310551}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 754875213dd6bd041833d082742d682a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LocationDoor
+  leadsTo: Ruins Castle Interior
+  label: Enter the ruined castle
+--- !u!65 &1700310554
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1700310551}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 3.6, y: 3, z: 1.2}
+  m_Center: {x: 0, y: 1.5, z: 0}
 --- !u!1001 &1700583471
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -493191,8 +493345,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1815013231}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: -24}
+  m_LocalRotation: {x: 0, y: 0.9992529, z: -0, w: -0.038647905}
+  m_LocalPosition: {x: -0.5800257, y: 0, z: -34.287296}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -510967,7 +511121,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.15086222
+      value: -1.95
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalPosition.y
@@ -510975,11 +511129,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -47.509014
+      value: -27.9
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.9992529
+      value: -0.00000004371139
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.x
@@ -510987,7 +511141,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.y
-      value: -0.03864786
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.z
@@ -579708,3 +579862,4 @@ SceneRoots:
   - {fileID: 725287932}
   - {fileID: 1524660215}
   - {fileID: 1869158219}
+  - {fileID: 367281056}

@@ -15,14 +15,56 @@ public static class ShardComposer
 {
     const int Rate = 32000;
     // D minor, four seconds a chord (60 bpm): i - VI - III - VII - iv - VI - i/5 - V
-    static readonly int[][] Chords =
+    static int[][] Chords;
+    static float ChordLen = 4f;
+    static readonly int[][] ChordsA =
     {
         new[] { 50, 57, 62, 65 }, new[] { 46, 53, 58, 62 }, new[] { 41, 53, 57, 60 }, new[] { 48, 55, 60, 64 },
         new[] { 43, 55, 58, 62 }, new[] { 46, 53, 58, 65 }, new[] { 45, 57, 62, 65 }, new[] { 45, 52, 57, 61 },
     };
+    // i - iv - VI - V, heavier and more searching
+    static readonly int[][] ChordsB =
+    {
+        new[] { 38, 50, 57, 62, 65 }, new[] { 43, 50, 55, 58 }, new[] { 46, 53, 58, 62 }, new[] { 45, 52, 57, 61 },
+        new[] { 38, 50, 57, 62, 65 }, new[] { 41, 53, 57, 60 }, new[] { 43, 55, 58, 62 }, new[] { 45, 52, 57, 61, 64 },
+    };
+    static void Use(int[][] set, int transpose, float chordLen)
+    {
+        Chords = new int[set.Length][];
+        for (int i = 0; i < set.Length; i++) { Chords[i] = new int[set[i].Length]; for (int j = 0; j < set[i].Length; j++) Chords[i][j] = set[i][j] + transpose; }
+        ChordLen = chordLen;
+    }
+
+    // Each level's music: slow, minor, no drums. (scene, chords, transpose, seconds per chord, piano density, swell)
+    static readonly (string scene, bool b, int tr, float len, float piano, bool swell)[] Scenes =
+    {
+        ("Prologue Castle", false, 0, 5f, .45f, false), ("Castle Interior", true, -2, 6f, .3f, false),
+        ("Mountain Pass", true, -5, 4f, .2f, true),     ("Forest", false, 2, 4f, .55f, false),
+        ("Ancient Ruins", true, -1, 5f, .35f, false),   ("Ruins Castle Interior", true, -3, 6f, .25f, false),
+        ("Climax Ancient Ruins", false, 0, 3.5f, .6f, true), ("Castle Keep", false, 0, 5f, .45f, false), ("Ruins Interior", true, -1, 5f, .35f, false),
+    };
+
+    [MenuItem("Tools/Shard/Audio/Compose Level Music")]
+    public static void SceneThemes()
+    {
+        int seed = 31;
+        foreach (var t in Scenes)
+        {
+            Use(t.b ? ChordsB : ChordsA, t.tr, t.len);
+            float loop = t.len * 8f, tail = 4f;                    // one pass through the chords
+            var piano = new List<Note>(); Melody(piano, t.len, loop - 1f, seed++, t.piano);
+            var buf = Render(loop + tail, piano, x => t.swell ? .5f + .2f * Mathf.Sin(Mathf.PI * x / loop) : .5f, x => t.swell && x > loop * .4f);
+            int n = (int)(loop * Rate), m = (int)(tail * Rate); var o = new float[n];
+            for (int i = 0; i < n; i++) o[i] = buf[i];
+            for (int i = 0; i < m; i++) { float k = i / (float)m; o[i] = buf[n + i] * (1f - k) + buf[i] * k; }
+            Write("Assets/Resources/Music/" + t.scene + ".wav", o);
+        }
+        Use(ChordsA, 0, 4f);
+        AssetDatabase.Refresh();
+    }
 
     [MenuItem("Tools/Shard/Audio/Compose Calm Themes")]
-    public static void ComposeAll() { Debug.Log(Credits()); Debug.Log(Menu()); AssetDatabase.Refresh(); }
+    public static void ComposeAll() { Use(ChordsA, 0, 4f); Debug.Log(Credits()); Debug.Log(Menu()); AssetDatabase.Refresh(); }
 
     static float Hz(int midi) => 440f * Mathf.Pow(2f, (midi - 69) / 12f);
 
@@ -30,6 +72,7 @@ public static class ShardComposer
 
     public static string Credits()
     {
+        if (Chords == null) Use(ChordsA, 0, 4f);
         const float length = 150f, hook = 108f, hookEnd = 132f;
         var piano = new List<Note>();
         // opening: a slow falling line, then an answer (the credits drop one name per note)
@@ -53,6 +96,7 @@ public static class ShardComposer
 
     public static string Menu()
     {
+        if (Chords == null) Use(ChordsA, 0, 4f);
         const float loop = 48f, tail = 4f;
         var piano = new List<Note>(); Melody(piano, 4f, loop - 2f, 5, .6f);
         var buf = Render(loop + tail, piano, t => .5f, t => false);
@@ -74,9 +118,9 @@ public static class ShardComposer
         var r = new System.Random(seed); int prev = 74;
         for (float t = from; t < to; t += 1f)
         {
-            int beat = Mathf.RoundToInt(t) % 4;
+            int beat = Mathf.RoundToInt(t) % Mathf.Max(1, Mathf.RoundToInt(ChordLen));
             if (beat == 3 || r.NextDouble() > density) continue;
-            var ch = Chords[(int)(t / 4f) % Chords.Length];
+            var ch = Chords[(int)(t / ChordLen) % Chords.Length];
             int best = prev, bestD = 99;
             foreach (var c in ch) for (int o = 12; o <= 24; o += 12) { int cand = c + o; if (cand < 67 || cand > 84) continue; int d = Mathf.Abs(cand - prev) + r.Next(0, 4); if (d < bestD && cand != prev) { bestD = d; best = cand; } }
             prev = best;
@@ -88,7 +132,7 @@ public static class ShardComposer
     static float[] Render(float seconds, List<Note> piano, System.Func<float, float> padLevel, System.Func<float, bool> high)
     {
         int n = (int)(seconds * Rate); var o = new float[n];
-        const float chordLen = 4f, overlap = 1.6f;
+        float chordLen = ChordLen, overlap = 1.6f;
         int chords = Mathf.CeilToInt(seconds / chordLen) + 1;
         for (int c = 0; c < chords; c++)
         {

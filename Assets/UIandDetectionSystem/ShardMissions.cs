@@ -1,16 +1,20 @@
-// Missions: each chapter is a chain of named missions, each with its own objectives, shown one step at a time.
-// A mission opens with a title card (name + tagline) and closes with MISSION PASSED; the next one starts by itself.
-// Finished missions are remembered (story flags "mission:<id>"), so a reload carries on where you left off.
+// Missions: every chapter is a chain of named missions, each a short list of objectives shown one at a time.
+// A mission opens with a letterboxed title card and closes with MISSION PASSED once you have actually done its
+// objectives. When a chapter's last mission is passed, the chapter ends and the story moves on:
+//   Prologue Castle (grounds + great hall) -> cast out into the Mountain Pass -> the Forest -> back where it all
+//   started, now the Ancient Ruins (grounds + ruined hall) -> the Beacon.
+// A location's outside and inside share its missions: walking through a LocationDoor keeps the mission going.
+// Finished missions are saved per slot (story flags "mission:<id>").
 //
-// Objective kinds (the "how" column):
-//   shard:<Name>        pick up that shard (Sight, Warmth, Echo)
-//   reach:<Object>:<m>  get within <m> metres of the object with that name
-//   talk:<NPC name>     finish a conversation with that NPC ("talk:*" = anyone)
-//   id:<objective id>   completed by an ObjectiveTrigger, StoryBeat, NPC line or MissionZone using that id
-//   flag:<story flag>   that story flag is set
-//   scene:<Scene>       arrive in that scene (the mission carries over the transition)
-// A reach/talk step whose object or NPC isn't in the level is skipped, so a missing prop never blocks the story.
-// Add or edit missions in the table below; ids must be unique.
+// Objective kinds (the "how" text):
+//   explore:<m>              walk <m> metres (any direction; counts while this objective is shown)
+//   visit:<Scene>            go through the door into that scene
+//   reach:<Object>:<m>       get within <m> metres of the object with that name
+//   at:<Scene>:<x>:<z>:<m>   get within <m> metres of that spot in that scene
+//   survive:<seconds>        stay free (not captured) that long
+//   shard:<Name> / talk:<NPC> / id:<objective id> / flag:<story flag>
+// If a reach/shard/talk target isn't in the level, that objective becomes "explore 30 m" instead, so the story
+// never stalls and nothing is ever passed without being played.
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,49 +26,54 @@ using UnityEngine.UI;
 public class ShardMissions : MonoBehaviour
 {
     public class Step { public string text, how; public Step(string text, string how) { this.text = text; this.how = how; } }
-    public class Mission { public string id, scene, name, tagline, voice; public Step[] steps; }
+    public class Mission { public string id, chapter, name, tagline, voice, outro; public Step[] steps; }
 
     public static readonly Mission[] All =
     {
-        // ---- Chapter 1: Prologue Castle
-        new Mission { id = "p1", scene = "Prologue Castle", name = "THE NIGHT THE LIGHT BROKE", tagline = "Something shattered the Lightstone. Find out what.", voice = "mission_p1",
-            steps = new[] { new Step("Look out over the grounds from the {north pillar}", "reach:Pillar North:7"),
-                            new Step("Find anyone who survived the night", "talk:*"),
-                            new Step("Check the ward-stone at the {west pillar}", "reach:Pillar West:7") } },
-        new Mission { id = "p2", scene = "Prologue Castle", name = "KEEPERS' ROAD", tagline = "The old road leads out of Veyra. Take it.", voice = "mission_p2",
-            steps = new[] { new Step("Take the southern road past the {southwest pillar}", "reach:Pillar Southwest:8"),
-                            new Step("Leave the castle for the {Forest of Echoes}", "scene:Forest") } },
-        // ---- Chapter 2: Forest
-        new Mission { id = "f1", scene = "Forest", name = "WHERE THE CRYSTALS SING", tagline = "Follow the song through the trees.", voice = "mission_f1",
-            steps = new[] { new Step("Follow the crystal song into the trees", "reach:Crystalsv02:9"),
-                            new Step("Claim the {Shard of Sight}", "shard:Sight") } },
-        new Mission { id = "f2", scene = "Forest", name = "LANTERN-BEARERS", tagline = "Someone in these woods knows the way north.", voice = "mission_f2",
-            steps = new[] { new Step("Find someone who knows the way north", "talk:*"),
-                            new Step("Head for the {Mountain Pass}", "scene:Mountain Pass") } },
-        // ---- Chapter 3: Mountain Pass
-        new Mission { id = "m1", scene = "Mountain Pass", name = "WHITE SILENCE", tagline = "The storm takes the careless. Move between the gusts.", voice = "mission_m1",
-            steps = new[] { new Step("Find the {Shard of Warmth} before the storm takes you", "shard:Warmth") } },
-        new Mission { id = "m2", scene = "Mountain Pass", name = "OVER THE TOP", tagline = "The sky is clearing. Cross the summit.", voice = "mission_m2",
-            steps = new[] { new Step("Cross the summit to the {Ancient Ruins}", "scene:Ancient Ruins") } },
-        // ---- Chapter 4: Ancient Ruins
-        new Mission { id = "r1", scene = "Ancient Ruins", name = "THE SCHOLAR'S WARNING", tagline = "Tomas has watched the golem for years. Listen to him.", voice = "mission_r1",
-            steps = new[] { new Step("Find the scholar among the ruins", "talk:Tomas") } },
-        new Mission { id = "r2", scene = "Ancient Ruins", name = "STONE THAT REMEMBERS", tagline = "The golem puts everything back where it belongs. Don't be found.", voice = "mission_r2",
-            steps = new[] { new Step("Sneak past the [Golem] into the {Keep}", "id:keep"),
-                            new Step("Take the {Shard of Echo}", "shard:Echo") } },
-        // ---- Chapter 5: Climax
-        new Mission { id = "c1", scene = "Climax Ancient Ruins", name = "THE BEACON", tagline = "Three shards. One light. Bring it home.", voice = "mission_c1",
+        // ---- Chapter 1: Prologue Castle (grounds + great hall)
+        new Mission { id = "p1", chapter = "Prologue Castle", name = "THE NIGHT THE LIGHT BROKE", tagline = "The Lightstone is silent. Something is wrong.", voice = "mission_p1",
+            steps = new[] { new Step("Walk the castle grounds", "explore:40"),
+                            new Step("Go into the {castle} through the gate", "visit:Castle Interior") } },
+        new Mission { id = "p2", chapter = "Prologue Castle", name = "ASHES IN THE GREAT HALL", tagline = "The hall is empty. The light is gone.", voice = "mission_p2",
+            outro = "Vane's guardians seize you and cast you out into the mountains.",
+            steps = new[] { new Step("Search the {great hall}", "explore:18"),
+                            new Step("Go to the {throne} at the far end", "at:Castle Interior:0:12:3") } },
+        // ---- Chapter 2: Mountain Pass
+        new Mission { id = "m1", chapter = "Mountain Pass", name = "CAST OUT", tagline = "The Watchers move only when you look away.", voice = "mission_m1",
+            steps = new[] { new Step("Escape the [Watchers]. Don't let them catch you", "survive:75"),
+                            new Step("Push on through the storm", "explore:90") } },
+        new Mission { id = "m2", chapter = "Mountain Pass", name = "THROUGH THE IRON ARMY", tagline = "Vane's army holds the pass. Get through it.", voice = "mission_m2",
+            outro = "Beyond the summit, the trees close in around you.",
+            steps = new[] { new Step("Fight your way through the [army]", "survive:90"),
+                            new Step("Cross the summit", "explore:80") } },
+        // ---- Chapter 3: Forest
+        new Mission { id = "f1", chapter = "Forest", name = "WHERE THE CRYSTALS SING", tagline = "Follow the song through the trees.", voice = "mission_f1",
+            steps = new[] { new Step("Follow the crystal song", "reach:Crystalsv02:9"),
+                            new Step("Listen. Something calls you back", "explore:50") } },
+        new Mission { id = "f2", chapter = "Forest", name = "THE WAY BACK", tagline = "Every path in this forest leads home.", voice = "mission_f2",
+            outro = "The forest gives way, and you are back where it all began. Nothing is as you left it.",
+            steps = new[] { new Step("Find the path out of the forest", "explore:70") } },
+        // ---- Chapter 4: Ancient Ruins (ruined grounds + ruined hall)
+        new Mission { id = "r1", chapter = "Ancient Ruins", name = "WHERE IT ALL STARTED", tagline = "The castle you left is ruins now. How long were you gone?", voice = "mission_r1",
+            steps = new[] { new Step("Walk the ruined grounds", "explore:40"),
+                            new Step("Stay out of the [Golem]'s sight", "survive:45"),
+                            new Step("Go into the ruined {hall}", "visit:Ruins Castle Interior") } },
+        new Mission { id = "r2", chapter = "Ancient Ruins", name = "STONE THAT REMEMBERS", tagline = "The hall remembers the night the light broke.", voice = "mission_r2",
+            outro = "Three shards. One light. The beacon waits.",
+            steps = new[] { new Step("Search the ruined hall", "explore:18"),
+                            new Step("Go to the broken {throne}", "at:Ruins Castle Interior:0:12:3") } },
+        // ---- Chapter 5: The Beacon
+        new Mission { id = "c1", chapter = "Climax Ancient Ruins", name = "THE BEACON", tagline = "Bring the light home.", voice = "mission_c1",
             steps = new[] { new Step("Climb to the {beacon}", "reach:Castle:22"),
-                            new Step("Restore the light of Veyra", "id:beacon") } },
+                            new Step("Restore the light of Veyra", "survive:20") } },
     };
 
     public static Mission Active { get; private set; }
     public static int StepIndex { get; private set; }
     static readonly HashSet<string> doneIds = new HashSet<string>(); static readonly HashSet<string> talked = new HashSet<string>();
-    static ShardMissions runner;
+    static float explored, freeTime; static Vector3 lastPos; static bool hasLast;
 
     public static bool IsDone(string missionId) => Story.Has("mission:" + missionId);
-    /// Hooks for other systems (HUD objectives, dialogue, zones).
     public static void ObjectiveDone(string id) { if (!string.IsNullOrEmpty(id)) doneIds.Add(id); }
     public static void Talked(string npc) => talked.Add(npc ?? "");
 
@@ -73,75 +82,100 @@ public class ShardMissions : MonoBehaviour
     static void Loaded(Scene s, LoadSceneMode m)
     {
         if (m != LoadSceneMode.Single) return;
-        // a mission whose current step is "arrive here" finishes on arrival
-        if (Active != null && Active.steps[StepIndex].how == "scene:" + s.name) { Story.Set("mission:" + Active.id); Active = null; }
-        doneIds.Clear(); talked.Clear();
-        if (!All.Any(x => x.scene == s.name)) return;
-        runner = new GameObject("Missions").AddComponent<ShardMissions>();
-        SceneManager.MoveGameObjectToScene(runner.gameObject, s);
+        hasLast = false;
+        string chapter = Story.Home(s.name);
+        if (Active != null && Active.chapter != chapter) Active = null;     // left the location (new game, menu, next chapter)
+        if (!All.Any(x => x.chapter == chapter)) return;
+        var go = new GameObject("Missions"); SceneManager.MoveGameObjectToScene(go, s); go.AddComponent<ShardMissions>();
     }
 
     IEnumerator Start()
     {
-        yield return new WaitForSeconds(2.5f);                     // let the HUD build and the level fade in
-        string scene = gameObject.scene.name;
+        yield return new WaitForSeconds(2f);                       // let the HUD build and the level fade in
+        string chapter = Story.Home(gameObject.scene.name);
+        if (Active != null) { yield return Run(Active, StepIndex, false); }
         while (true)
         {
-            var next = All.FirstOrDefault(x => x.scene == scene && !IsDone(x.id));
-            if (next == null) yield break;
-            yield return Run(next);
+            var next = All.FirstOrDefault(x => x.chapter == chapter && !IsDone(x.id));
+            if (next == null) break;
+            yield return Run(next, 0, true);
+            if (Active != null) yield break;                       // mission continues in another scene of this location
+        }
+        // chapter over: everything here is done
+        var last = All.LastOrDefault(x => x.chapter == chapter);
+        if (last != null && IsDone(last.id) && !Story.Has("chapter:" + chapter))
+        {
+            Story.Set("chapter:" + chapter);
+            if (!string.IsNullOrEmpty(last.outro)) { Story.LockMovement(true); yield return Card("CHAPTER COMPLETE", last.outro, 5f); }
+            Story.NextChapter();
         }
     }
 
-    IEnumerator Run(Mission m)
+    IEnumerator Run(Mission m, int from, bool intro)
     {
-        Active = m; StepIndex = 0;
-        float voiceLen = ShardVoice.Speak(ShardVoice.Find(m.voice), null);
-        yield return Card(m.name, m.tagline, Mathf.Max(4f, voiceLen));
-        for (StepIndex = 0; StepIndex < m.steps.Length; StepIndex++)
+        Active = m; StepIndex = from;
+        if (intro) { float v = ShardVoice.Speak(ShardVoice.Find(m.voice), null); yield return Card(m.name, m.tagline, Mathf.Max(4f, v)); }
+        for (StepIndex = from; StepIndex < m.steps.Length; StepIndex++)
         {
-            var s = m.steps[StepIndex]; string oid = "mission." + m.id + "." + StepIndex;
-            if (Skip(s)) continue;
+            var s = Resolve(m.steps[StepIndex]); string oid = "mission." + m.id + "." + StepIndex;
+            explored = 0f; freeTime = 0f;
             ShardlightHUD.AddObjective(oid, s.text);
-            while (!Done(s)) yield return null;
-            if (s.how.StartsWith("scene:")) yield break;          // finishes in the next level
+            while (!Done(s)) yield return null;                    // a door into another scene ends this runner; the next one resumes here
             ShardlightHUD.CompleteObjective(oid);
-            yield return new WaitForSeconds(1f);
+            yield return new WaitForSeconds(1.2f);
         }
         Story.Set("mission:" + m.id); Active = null;
         ShardlightHUD.PlayChime(1);
         yield return Card("MISSION PASSED", m.name, 3.5f);
     }
+    /// New game / load: forget any mission that was mid-way (its progress is in the save, not here).
+    public static void ResetRun() { Active = null; StepIndex = 0; }
 
-    static string[] Parts(Step s) => s.how.Split(':');
-    static bool Skip(Step s)
+    // a target that isn't in this level becomes plain exploring, so nothing is skipped or passed for free
+    Step Resolve(Step s)
     {
-        var p = Parts(s);
-        bool missing = p[0] == "reach" && !GameObject.Find(p[1]) || p[0] == "talk" && p[1] != "*" && !FindObjectsByType<NPCDialogue>(FindObjectsSortMode.None).Any(n => n.npcName == p[1])
-                       || p[0] == "talk" && p[1] == "*" && FindObjectsByType<NPCDialogue>(FindObjectsSortMode.None).Length == 0;
-        if (missing) Debug.Log("Missions: skipped \"" + s.text + "\" (" + s.how + " is not in this level).");
-        return missing;
+        var p = s.how.Split(':');
+        bool missing = p[0] == "reach" && !GameObject.Find(p[1])
+                    || p[0] == "shard" && FindObjectsByType<ShardPickup>(FindObjectsSortMode.None).Length == 0 && !ShardlightHUD.HasShard(p[1])
+                    || p[0] == "talk" && !FindObjectsByType<NPCDialogue>(FindObjectsSortMode.None).Any(n => p[1] == "*" || n.npcName == p[1]);
+        if (!missing) return s;
+        Debug.Log("Missions: \"" + s.text + "\" (" + s.how + ") has no target in this level; using explore:30.");
+        return new Step(s.text, "explore:30");
     }
-    static bool Done(Step s)
+
+    bool Done(Step s)
     {
-        var p = Parts(s);
+        var p = s.how.Split(':'); var cam = Camera.main; var ci = System.Globalization.CultureInfo.InvariantCulture;
+        // distance walked and time free are counted here every frame
+        if (cam)
+        {
+            var pos = cam.transform.position; pos.y = 0f;
+            if (hasLast) { float d = Vector3.Distance(pos, lastPos); if (d < 2f) explored += d; }
+            lastPos = pos; hasLast = true;
+        }
+        if (!ShardlightFail.Showing && !ShardlightMenus.IsOpen) freeTime += Time.deltaTime;
         switch (p[0])
         {
+            case "explore": return explored >= float.Parse(p[1], ci);
+            case "survive": return freeTime >= float.Parse(p[1], ci);
+            case "visit": return gameObject.scene.name == p[1];
             case "shard": return ShardlightHUD.HasShard(p[1]);
-            case "reach":
-                var go = GameObject.Find(p[1]); var cam = Camera.main;
-                float r = p.Length > 2 && float.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 5f;
-                if (!go || !cam) return !go;
-                var a = cam.transform.position; var b = go.transform.position; a.y = b.y = 0f;
-                return Vector3.Distance(a, b) < r;
             case "talk": return p[1] == "*" ? talked.Count > 0 : talked.Contains(p[1]);
             case "id": return doneIds.Contains(p[1]);
             case "flag": return Story.Has(p[1]);
-            default: return false;                                 // scene: completes on load
+            case "reach":
+            {
+                var go = GameObject.Find(p[1]); float r = p.Length > 2 ? float.Parse(p[2], ci) : 5f;
+                return go && cam && Flat(cam.transform.position, go.transform.position) < r;
+            }
+            case "at":
+                return gameObject.scene.name == p[1] && cam && Flat(cam.transform.position, new Vector3(float.Parse(p[2], ci), 0f, float.Parse(p[3], ci))) < float.Parse(p[4], ci);
         }
+        return false;
     }
+    static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
 
-    // ------------------------------------------------------------------------- title cards (letterboxed, GTA style)
+    // ------------------------------------------------------------------------- title cards (letterboxed)
     public static IEnumerator Card(string title, string subtitle, float seconds)
     {
         var cam = Camera.main; bool vr = UnityEngine.XR.XRSettings.isDeviceActive;
@@ -152,14 +186,15 @@ public class ShardMissions : MonoBehaviour
             var f = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized; go.transform.SetPositionAndRotation(cam.transform.position + f * 2.4f, Quaternion.LookRotation(f));
         }
         else { canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 500; var sc = go.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); }
+        DontDestroyOnLoad(go);
         var group = go.AddComponent<CanvasGroup>(); group.alpha = 0f;
         Bar(go.transform, 1f); Bar(go.transform, 0f);
-        var t = Label(go.transform, title, 78, new Vector2(0, 40), FontStyles.Bold); t.characterSpacing = 12; t.color = new Color(1f, .82f, .4f);
-        Label(go.transform, subtitle, 32, new Vector2(0, -40), FontStyles.Italic);
+        var t = Label(go.transform, title, 72, new Vector2(0, 40), FontStyles.Bold); t.characterSpacing = 12; t.color = new Color(.9f, .8f, .6f);
+        Label(go.transform, subtitle, 30, new Vector2(0, -40), FontStyles.Italic);
         Narrator.Say(title + ". " + subtitle);
         for (float k = 0; k < 1f; k += Time.unscaledDeltaTime / .6f) { group.alpha = k; yield return null; }
         group.alpha = 1f; yield return new WaitForSecondsRealtime(seconds);
-        for (float k = 1; k > 0f; k -= Time.unscaledDeltaTime / .8f) { group.alpha = k; yield return null; }
+        for (float k = 1; k > 0f; k -= Time.unscaledDeltaTime / .8f) { if (!go) yield break; group.alpha = k; yield return null; }
         Destroy(go);
     }
     static void Bar(Transform parent, float y)

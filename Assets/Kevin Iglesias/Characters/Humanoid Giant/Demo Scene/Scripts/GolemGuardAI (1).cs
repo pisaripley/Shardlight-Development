@@ -186,7 +186,8 @@ public class GolemGuardAI : MonoBehaviour
         onPlayerCaught.Invoke(); Learn(); Lock(true); Trigger("Grab");
         for (float t = 0; t < grabAnimTime; t += Time.deltaTime) { Face(PlayerPos); yield return null; }
         yield return Fade(1f);
-        ShardlightFail.Captured();   // CAPTURED banner over the black, then you carry on outside
+        ShardlightFail.MissionFailed("You were captured.");   // the mission fails: game pauses until you retry from the checkpoint
+        Lock(false); yield break;
         if (shooSpot && NavMesh.SamplePosition(shooSpot.position, out NavMeshHit h, 3f, NavMesh.AllAreas)) agent.Warp(h.position);
         if (ejectPoint) MovePlayer(ejectPoint);
         Face(PlayerPos, 9999f);

@@ -10,8 +10,12 @@ using UnityEngine.SceneManagement;
 /// Scene names below must match your scenes in Build Settings.
 public static class Story
 {
-    public static string[] Chapters = { "Prologue Castle", "Forest", "Mountain Pass", "Ancient Ruins", "Climax Ancient Ruins" };
-    public static string[] Titles = { "THE NIGHT THE LIGHT BROKE", "THE FOREST OF ECHOES", "THE MOUNTAIN PASS", "THE ANCIENT RUINS", "THE BEACON" };
+    public static string[] Chapters = { "Prologue Castle", "Mountain Pass", "Forest", "Ancient Ruins", "Climax Ancient Ruins" };
+    public static string[] Titles = { "THE NIGHT THE LIGHT BROKE", "CAST OUT", "THE FOREST OF ECHOES", "WHERE IT ALL STARTED", "THE BEACON" };
+    /// Interiors belong to their location's chapter (entered through a LocationDoor, never walked into).
+    public static readonly System.Collections.Generic.Dictionary<string, string> Interiors = new System.Collections.Generic.Dictionary<string, string>
+    { ["Castle Interior"] = "Prologue Castle", ["Ruins Castle Interior"] = "Ancient Ruins" };
+    public static string Home(string scene) => Interiors.TryGetValue(scene, out var h) ? h : scene;
     public static string MainMenuScene = "MainMenu";
 
     // ---------------------------------------------------------------- save slots
@@ -51,13 +55,13 @@ public static class Story
 
     // ---------------------------------------------------------------- chapters
     /// Index of the chapter that's playing (-1 = not a story scene, e.g. the menu).
-    public static int Chapter => System.Array.IndexOf(Chapters, SceneManager.GetActiveScene().name);
+    public static int Chapter => System.Array.IndexOf(Chapters, Home(SceneManager.GetActiveScene().name));
     public static bool HasSave => PlayerPrefs.HasKey(K + "chapter");
     public static string SavedChapter => PlayerPrefs.GetString(K + "chapter", Chapters[0]);
 
     public static void NewGame()
     {
-        DeleteSlot(Slot);
+        DeleteSlot(Slot); ShardMissions.ResetRun();
         Inventory.Clear(); ShardlightHUD.ResetProgress(); WantedSystem.Clear();
         PlayerPrefs.SetString(K + "chapter", Chapters[0]); Stamp(); PlayerPrefs.Save();
         Load(Chapters[0]);
@@ -65,7 +69,7 @@ public static class Story
 
     public static void Continue()
     {
-        RestoreShards(); RestoreInventory();
+        RestoreShards(); RestoreInventory(); ShardMissions.ResetRun();
         Load(SavedChapter);
     }
 
