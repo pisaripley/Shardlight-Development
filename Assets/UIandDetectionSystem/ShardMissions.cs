@@ -123,7 +123,9 @@ public class ShardMissions : MonoBehaviour
             var s = Resolve(m.steps[StepIndex]); string oid = "mission." + m.id + "." + StepIndex;
             explored = 0f; freeTime = 0f;
             ShardlightHUD.AddObjective(oid, s.text);
-            while (!Done(s)) yield return null;                    // a door into another scene ends this runner; the next one resumes here
+            ShardObjectiveMarker.Ensure();
+            while (!Done(s)) { ShardObjectiveMarker.Target = TargetOf(s); yield return null; }
+            ShardObjectiveMarker.Target = null;                    // a door into another scene ends this runner; the next one resumes here
             ShardlightHUD.CompleteObjective(oid);
             yield return new WaitForSeconds(1.2f);
         }
@@ -176,6 +178,20 @@ public class ShardMissions : MonoBehaviour
                 return gameObject.scene.name == p[1] && cam && Flat(cam.transform.position, new Vector3(float.Parse(p[2], ci), 0f, float.Parse(p[3], ci))) < float.Parse(p[4], ci);
         }
         return false;
+    }
+    // where this objective is, for the yellow marker and the map (null = no single place)
+    Vector3? TargetOf(Step s)
+    {
+        var p = s.how.Split(':'); var ci = System.Globalization.CultureInfo.InvariantCulture;
+        switch (p[0])
+        {
+            case "reach": { var g = GameObject.Find(p[1]); return g ? g.transform.position : (Vector3?)null; }
+            case "at": return gameObject.scene.name == p[1] ? new Vector3(float.Parse(p[2], ci), 0f, float.Parse(p[3], ci)) : (Vector3?)null;
+            case "shard": foreach (var sp in FindObjectsByType<ShardPickup>(FindObjectsSortMode.None)) if (sp.shardName == p[1]) return sp.transform.position + Vector3.down * 1.1f; return null;
+            case "talk": foreach (var n in FindObjectsByType<NPCDialogue>(FindObjectsSortMode.None)) if (p[1] == "*" || n.npcName == p[1]) return n.transform.position; return null;
+            case "visit": foreach (var d in FindObjectsByType<LocationDoor>(FindObjectsSortMode.None)) if (d.leadsTo == p[1]) return d.transform.position; return null;
+        }
+        return null;
     }
     static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
 

@@ -15,7 +15,7 @@ public static class ShardMap
     public static bool IsOpen => full && full.gameObject.activeSelf;
 
     static Texture2D tex; static Vector2 centre; static float size; static string loadedFor;
-    static RawImage mini; static RectTransform full, fullImage, arrow; static TextMeshProUGUI title;
+    static RawImage mini; static RectTransform full, fullImage, arrow, objPin, objDot; static TextMeshProUGUI title;
     static readonly System.Collections.Generic.List<RectTransform> pins = new System.Collections.Generic.List<RectTransform>();
 
     static bool Load()
@@ -41,6 +41,8 @@ public static class ShardMap
         var go = new GameObject("Minimap", typeof(RectTransform)); go.transform.SetParent(radarWorld, false); go.transform.SetAsFirstSibling();
         var rt = (RectTransform)go.transform; rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
         mini = go.AddComponent<RawImage>(); mini.texture = tex; mini.raycastTarget = false; mini.color = new Color(1f, 1f, 1f, .62f);
+        objDot = Rect("Objective", radarWorld, new Vector2(.5f, .5f), Vector2.zero, new Vector2(16f, 16f));   // yellow diamond: where to go
+        objDot.gameObject.AddComponent<Image>().color = ShardObjectiveMarker.Yellow; objDot.localRotation = Quaternion.Euler(0f, 0f, 45f);
     }
 
     /// Called by the HUD each frame with the radar's scale (UI pixels per metre).
@@ -49,6 +51,11 @@ public static class ShardMap
         if (!mini) return;
         mini.rectTransform.anchoredPosition = new Vector2(centre.x - viewer.x, centre.y - viewer.z) * ppm;
         mini.rectTransform.sizeDelta = Vector2.one * size * ppm;
+        if (objDot)
+        {
+            var t = ShardObjectiveMarker.Target; objDot.gameObject.SetActive(t.HasValue);
+            if (t.HasValue) { var d = new Vector2(t.Value.x - viewer.x, t.Value.z - viewer.z) * ppm; objDot.anchoredPosition = Vector2.ClampMagnitude(d, 108f); }   // far away: pinned to the rim, pointing the way
+        }
     }
 
     // ------------------------------------------------------------------------------------- world map
@@ -72,6 +79,9 @@ public static class ShardMap
         title.characterSpacing = 8;
         Text(root, font, "M / View: close", 18, new Color(.3f, .2f, .1f, .7f), new Vector2(0f, -448f), FontStyles.Normal);
 
+        // the objective: a pulsing yellow diamond
+        objPin = Rect("Objective", fullImage, new Vector2(.5f, .5f), Vector2.zero, new Vector2(30f, 30f));
+        objPin.gameObject.AddComponent<Image>().color = ShardObjectiveMarker.Yellow; objPin.localRotation = Quaternion.Euler(0f, 0f, 45f);
         // you: a gold arrow
         arrow = Rect("You", fullImage, new Vector2(.5f, .5f), Vector2.zero, new Vector2(34f, 34f));
         arrow.gameObject.AddComponent<Image>().sprite = ArrowSprite();
@@ -95,6 +105,11 @@ public static class ShardMap
         if (full && ShardlightMenus.IsOpen && IsOpen) Show(false);
         if (!IsOpen || !viewer) return;
         arrow.anchoredPosition = ToMap(viewer.position);
+        if (objPin)
+        {
+            var t = ShardObjectiveMarker.Target; objPin.gameObject.SetActive(t.HasValue);
+            if (t.HasValue) { objPin.anchoredPosition = ToMap(t.Value); objPin.localScale = Vector3.one * (1f + .15f * Mathf.Sin(Time.unscaledTime * 4f)); }
+        }
         arrow.localRotation = Quaternion.Euler(0f, 0f, -viewer.eulerAngles.y);
     }
 
