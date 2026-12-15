@@ -88,7 +88,11 @@ public class IronSoldier : MonoBehaviour
         agent = GetComponent<NavMeshAgent>(); anim = GetComponentInChildren<Animator>(); home = transform.position;
         if (agent) { agent.enabled = true; agent.speed = speed; agent.stoppingDistance = reach * .8f; if (!agent.isOnNavMesh) agent.Warp(transform.position); }
         if (anim) foreach (var p in anim.parameters) parms.Add(p.name);
-        Damageable.HitObject(gameObject, .0001f);                         // give it a health bar from the start (sword, bow and bombs use this)
+        // a body that weapons can hit (the golem it was copied from has none), then health
+        var b = Damageable.Body(gameObject); var col = gameObject.AddComponent<CapsuleCollider>();
+        col.center = transform.InverseTransformPoint(b.center); col.height = b.size.y / Mathf.Max(.01f, transform.lossyScale.y);
+        col.radius = Mathf.Max(b.size.x, b.size.z) * .35f / Mathf.Max(.01f, transform.lossyScale.x);
+        if (!GetComponent<Damageable>()) gameObject.AddComponent<Damageable>();
         next = Time.time + Random.Range(.5f, 1.5f);
     }
 
