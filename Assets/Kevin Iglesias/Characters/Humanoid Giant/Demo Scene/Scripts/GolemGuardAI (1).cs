@@ -316,7 +316,23 @@ public class GolemGuardAI : MonoBehaviour
     // ---- animation + head look (needs IK Pass on the Animator layer)
     void Animate()
     {
-        if (animator && animator.runtimeAnimatorController) animator.SetFloat("Speed", agent.velocity.magnitude, .1f, Time.deltaTime);
+        // Turning: the golem turns its own body (smoothly, faster for big turns) instead of the agent snapping it at path
+        // corners, and it slows down while facing away from where it's going, so it never glides sideways.
+        if (agent.updateRotation) agent.updateRotation = false;
+        Vector3 dv = agent.desiredVelocity; dv.y = 0f;
+        if (state != State.Escort && agent.isOnNavMesh && !agent.isStopped && dv.sqrMagnitude > .04f)
+        {
+            var wantRot = Quaternion.LookRotation(dv);
+            float ang = Quaternion.Angle(transform.rotation, wantRot);
+            float rate = Mathf.Lerp(45f, turnSpeed * 1.4f, ang / 120f);                  // ease: gentle for small corrections
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Slerp(transform.rotation, wantRot, 1f - Mathf.Exp(-5f * Time.deltaTime)), rate * Time.deltaTime);
+            float align = Mathf.Clamp01(Vector3.Dot(transform.forward, dv.normalized));
+            float cap = agent.speed * Mathf.Lerp(.15f, 1f, align * align);                // turn first, then stride
+            if (agent.velocity.magnitude > cap) agent.velocity = agent.velocity.normalized * cap;
+        }
+        // Walk cycle follows how fast it really moves forward (not sideways drift), so the feet match the ground.
+        float forward = Mathf.Max(0f, Vector3.Dot(agent.velocity, transform.forward));
+        if (animator && animator.runtimeAnimatorController) animator.SetFloat("Speed", forward, .15f, Time.deltaTime);
         Vector3 eye = transform.position + Vector3.up * eyeHeight;
         bool sweep = state == State.LookAround || state == State.Search;
         Vector3 want = state == State.Suspicious || state == State.Investigate ? lastKnown + Vector3.up * 1.2f
@@ -340,7 +356,10 @@ public class GolemGuardAI : MonoBehaviour
     void Face(Vector3 p, float speed = -1f)
     {
         Vector3 d = Vector3.ProjectOnPlane(p - transform.position, Vector3.up);
-        if (d.sqrMagnitude > .01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d), (speed > 0 ? speed : turnSpeed) * Time.deltaTime);
+        if (d.sqrMagnitude < .01f) return;
+        float max = Mathf.Min(speed > 0 ? speed : turnSpeed, 220f);                         // never an instant snap
+        var want = Quaternion.LookRotation(d);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Slerp(transform.rotation, want, 1f - Mathf.Exp(-6f * Time.deltaTime)), max * Time.deltaTime);
     }
 
     void OnDrawGizmosSelected()

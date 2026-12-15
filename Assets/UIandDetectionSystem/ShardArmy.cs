@@ -99,11 +99,24 @@ public class IronSoldier : MonoBehaviour
         float d = Vector3.Distance(me, you);
         if (!striking)
         {
-            if (d > reach) { if (agent && agent.isOnNavMesh) { agent.isStopped = false; agent.SetDestination(you); } else transform.position = Vector3.MoveTowards(me, you, speed * Time.deltaTime); }
-            else { Stop(); if (Time.time > next) StartCoroutine(Strike()); }
-            Face(you);
+            if (d > reach)
+            {
+                if (agent && agent.isOnNavMesh)
+                {
+                    agent.isStopped = false; agent.SetDestination(you); agent.updateRotation = false;
+                    var dv = agent.desiredVelocity; dv.y = 0f;
+                    if (dv.sqrMagnitude > .04f)
+                    {
+                        Face(me + dv);
+                        float align = Mathf.Clamp01(Vector3.Dot(transform.forward, dv.normalized)), cap = speed * Mathf.Lerp(.15f, 1f, align * align);
+                        if (agent.velocity.magnitude > cap) agent.velocity = agent.velocity.normalized * cap;
+                    }
+                }
+                else transform.position = Vector3.MoveTowards(me, you, speed * Time.deltaTime);
+            }
+            else { Stop(); Face(you); if (Time.time > next) StartCoroutine(Strike()); }
         }
-        float v = agent && agent.enabled ? agent.velocity.magnitude : 0f;
+        float v = agent && agent.enabled ? Mathf.Max(0f, Vector3.Dot(agent.velocity, transform.forward)) : 0f;
         if (anim) { Set("Speed", v); Set("Forward", v / speed); }
     }
 
