@@ -68,7 +68,7 @@ public class ShardlightHUD : MonoBehaviour
     public bool forceVR;
     public TMP_FontAsset font;
     [Tooltip("VR visor: how far in front of your eyes the HUD sits (metres), how wide it spans (degrees), and how tightly it follows your head.")]
-    public float vrHudDistance = 1.1f, vrHudWidth = 80f, vrFollow = 10f;
+    public float vrHudDistance = 1.1f, vrHudWidth = 70f, vrFollow = 10f;   // 70 deg: the HUD sits inside the sharp middle of the view
     Quaternion hudRot;
     [Header("Visor (helmet-style HUD)")]
     [Tooltip("Draw the HUD on a curved lens that wraps around your view, like a helmet display. Works in VR and on desktop.")]
@@ -234,7 +234,8 @@ public class ShardlightHUD : MonoBehaviour
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var s = go.AddComponent<CanvasScaler>(); s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; s.referenceResolution = new Vector2(1920, 1080); s.matchWidthOrHeight = .5f;
         }
-        float m = vr ? 44f : 40f, k = vr ? 1.3f : 1f;        // margin from the edges, VR text boost
+        float m = vr ? 150f : 40f, k = vr ? 1.55f : 1f;      // VR: panels pulled in from the edges (lenses blur there) and everything larger
+        if (vr) panel.a = Mathf.Max(panel.a, .9f);            // darker backing: text stands out against bright sky and snow
 
         // whole screen: red shade when you take damage (drawn first, so everything else sits on top)
         var hr = Rect("Hurt", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); hr.anchorMax = Vector2.one;
@@ -296,7 +297,7 @@ public class ShardlightHUD : MonoBehaviour
         ammoBar = Img(Rect("Recharge", am, Vector2.zero, new Vector2(58f, 8f), new Vector2(106f, 4f)), null, gold);
 
         // bottom left: radar (disk masks cones/zones to a circle)
-        var frame = Rect("Radar", canvasRT, Vector2.zero, new Vector2(m, m), Vector2.one * radarSize);
+        var frame = Rect("Radar", canvasRT, Vector2.zero, new Vector2(m, m), Vector2.one * radarSize); frame.localScale = Vector3.one * k;
         var disk = Rect("Disk", frame, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * radarSize); disk.pivot = new Vector2(.5f, .5f);
         Img(disk, circle, panel); disk.gameObject.AddComponent<Mask>();
         world = Rect("World", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);

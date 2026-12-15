@@ -215636,7 +215636,7 @@ MonoBehaviour:
   forceVR: 0
   font: {fileID: 0}
   vrHudDistance: 1.1
-  vrHudWidth: 80
+  vrHudWidth: 70
   vrFollow: 10
   visor: 1
   visorWidthVR: 62
