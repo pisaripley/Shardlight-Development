@@ -295,8 +295,8 @@ public class ShardlightMenus : MonoBehaviour
         switch (s)
         {
             case Screen.Main:
-                Title(page, "SHARD", "Bring back the light of Veyra", new Vector2(0, 125), 64);
-                var m = List(page, new Vector2(0, 10), 520, true);
+                Title(page, "SHARD", "Bring back the light of Veyra", new Vector2(0, 230), 64);
+                var m = List(page, new Vector2(0, 130), 520, true);
                 if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the last-used slot's chapter / checkpoint
                 if (Story.AnySave) Button(m, "Load Game", () => { slotMode = SlotMode.Load; Show(Screen.Slots); });
                 Button(m, Story.AnySave ? "New Game" : "Begin", () => { if (!Story.AnySave) { Story.Slot = 1; Story.NewGame(); } else { slotMode = SlotMode.NewGame; Show(Screen.Slots); } });
@@ -305,7 +305,7 @@ public class ShardlightMenus : MonoBehaviour
                 Button(m, "Credits", () => ShardlightCredits.Play(() => Show(Screen.Main), () => Show(Screen.None)));   // menu stays underneath until the credits cover it, and is back before they fade
                 Button(m, "Quit", Quit);
                 int saved = Story.ShardCount(Story.Slot);
-                Sockets(page, new Vector2(0, -398), Mathf.Min(saved, 3), saved + " of 3 shards restored");
+                Sockets(page, new Vector2(0, -455), Mathf.Min(saved, 3), saved + " of 3 shards restored");
                 break;
             case Screen.Slots:
             {
@@ -671,7 +671,7 @@ public class ShardlightMenus : MonoBehaviour
         var panelBg = l.gameObject.AddComponent<Image>(); panelBg.color = new Color(.03f, .04f, .06f, .78f); panelBg.raycastTarget = false;   // dark backing: text stays readable over any background
         var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 6; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
         v.padding = new RectOffset(28, 28, 20, 20);
-        var fit = l.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize; l.pivot = new Vector2(.5f, 1f); l.anchoredPosition = pos + new Vector2(0f, 210f);   // same top edge as before
+        var fit = l.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize; l.pivot = new Vector2(.5f, 1f);   // list grows down from its position, under the heading
         v.childAlignment = centred ? TextAnchor.UpperCenter : TextAnchor.UpperLeft;
         if (!centred)   // a thin line of light down the left, with a notch per option
         {
