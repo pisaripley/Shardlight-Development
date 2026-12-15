@@ -322,6 +322,7 @@ public class ShardlightMenus : MonoBehaviour
                 var p = List(page, new Vector2(cx + 20f, 135), 520, false);
                 Button(p, "Resume", () => Show(Screen.None));
                 Button(p, "Satchel", () => { Show(Screen.None); if (vr) ShardlightHUD.ShowHint("Your gear is on your body: {bow} over your right shoulder, {sword} left hip, {torch} right hip, {bombs} and {potions} on your belt, {keys} in your chest pouch. Reach and squeeze grip.", 6f); else wristInventory.ToggleDesktop(); });
+                Button(p, "Map", () => { Show(Screen.None); ShardMap.Show(true); });
                 Button(p, "Settings", () => Show(Screen.Settings));
                 Button(p, "Controls", () => Show(Screen.Controls));
                 Button(p, "Echo Trial", () => Show(Screen.EchoBriefing));

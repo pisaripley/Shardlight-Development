@@ -29,3 +29,6 @@ Thumbs.db
 # Local crash reports.
 sysinfo.txt
 *.stackdump
+
+# Before/after screenshots from ShardCapture (not part of the game)
+/Captures/

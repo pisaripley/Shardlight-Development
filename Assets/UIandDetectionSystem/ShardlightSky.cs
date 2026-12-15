@@ -2,6 +2,8 @@ using UnityEngine;
 
 /// Day/night cycle + weather for every gameplay scene. Adds itself (no setup); drop it on any object to tune it.
 /// Moves the sun, colours light/ambient/fog/sky, and blends between Clear, Cloudy, Rain and Fog.
+/// Colours come from the level's look (ShardWorldLook): each level has its own daylight, haze and sky,
+/// and some hold a fixed time of day. Indoor levels and Mountain Pass (its own storm) only use the clock.
 /// Darkness, fog and rain make golems see less: GolemGuardAI reads ShardlightSky.Visibility.
 public class ShardlightSky : MonoBehaviour
 {
@@ -18,10 +20,14 @@ public class ShardlightSky : MonoBehaviour
     public static bool IsNight => Instance && Instance.sunHeight < 0f;
     /// 1 = clear day. Lower at night, in fog and in rain; golems' sight range is multiplied by this.
     public static float Visibility => Instance ? Instance.visibility : 1f;
+    /// 0 at night .. 1 in full daylight (1 when there is no sky).
+    public static float Daylight => Instance ? Instance.day : 1f;
 
-    float t, sunHeight, visibility = 1f, cloud, rain, fog, nextChange;
+    float t, sunHeight, day = 1f, visibility = 1f, cloud, rain, fog, nextChange;
     Weather current = Weather.Clear;
-    Light sun; Material sky; ParticleSystem drops; AudioSource rainSound; float baseSunIntensity = 1f;
+    Light sun; Material sky; ParticleSystem drops; AudioSource rainSound; float sunYaw = 170f;
+    ShardWorldLook.Look look; bool lightsOwned = true, indoor;
+    static readonly ShardWorldLook.Look Default = new ShardWorldLook.Look();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void AutoAdd()
@@ -41,22 +47,30 @@ public class ShardlightSky : MonoBehaviour
 
     void Start()
     {
-        t = startTime;
+        string scene = gameObject.scene.name;
+        if (!ShardWorldLook.TryGet(scene, out look)) look = Default;
+        indoor = look.indoor;
+        lightsOwned = !indoor && scene != "Mountain Pass";              // Mountain Pass: ShardlightAtmosphere lights the storm
+        t = look.lockTime >= 0f ? look.lockTime : look.startTime >= 0f ? look.startTime : startTime;
         sun = RenderSettings.sun;
         if (!sun) foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { sun = l; break; }
-        if (sun) baseSunIntensity = sun.intensity;
-        if (RenderSettings.skybox) RenderSettings.skybox = sky = new Material(RenderSettings.skybox);   // a copy, so the asset on disk is never changed
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
+        if (sun) sunYaw = sun.transform.eulerAngles.y;
         nextChange = Random.Range(changeEvery.x, changeEvery.y) * 60f;
-        BuildRain();
+        if (!lightsOwned) { if (indoor) { day = 1f; visibility = look.visibility; } return; }
+        if (RenderSettings.skybox) RenderSettings.skybox = sky = new Material(RenderSettings.skybox);   // a copy, so the asset on disk is never changed
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
+        if (look.weather) BuildRain();
     }
 
     void Update()
     {
+        if (indoor) return;
         float dt = Time.deltaTime;
-        t = Mathf.Repeat(t + dt / Mathf.Max(.1f, dayMinutes * 60f), 1f);
-        if (weather != Weather.Auto) current = weather;
+        if (look.lockTime >= 0f) t = look.lockTime;
+        else t = Mathf.Repeat(t + dt / Mathf.Max(.1f, dayMinutes * 60f), 1f);
+        if (!look.weather) current = Weather.Clear;
+        else if (weather != Weather.Auto) current = weather;
         else if ((nextChange -= dt) <= 0f) { nextChange = Random.Range(changeEvery.x, changeEvery.y) * 60f; current = Pick(); }
 
         // blend toward the current weather over ~20 s
@@ -65,20 +79,45 @@ public class ShardlightSky : MonoBehaviour
         rain = Mathf.MoveTowards(rain, current == Weather.Rain ? 1f : 0f, k);
         fog = Mathf.MoveTowards(fog, current == Weather.Fog ? 1f : current == Weather.Rain ? .35f : 0f, k);
 
-        // sun: rises in the east, sets in the west; a dim blue moonlight at night so it's never pitch black
         float angle = t * 360f - 90f; sunHeight = Mathf.Sin(angle * Mathf.Deg2Rad);
-        float day = Mathf.Clamp01(sunHeight * 3f + .2f), dusk = 1f - Mathf.Abs(sunHeight) * 3f;
+        day = Mathf.Clamp01(sunHeight * 3f + .2f);
+        float dusk = Mathf.Clamp01(1f - Mathf.Abs(sunHeight) * 3f);            // 1 at the horizon
+        visibility = Mathf.Lerp(.55f, 1f, day) * (1f - fog * .4f) * (1f - rain * .15f);
+        if (!lightsOwned) return;
+
+        // sun by day (warmer and lower toward dusk), moon by night so it's never pitch black
         if (sun)
         {
-            sun.transform.rotation = Quaternion.Euler(sunHeight >= 0f ? angle : angle + 180f, 170f, 0f);   // moon takes over below the horizon
-            sun.color = sunHeight < 0f ? new Color(.55f, .65f, 1f) : Color.Lerp(new Color(1f, .96f, .9f), new Color(1f, .55f, .3f), Mathf.Clamp01(dusk));
-            sun.intensity = baseSunIntensity * (sunHeight < 0f ? .15f : Mathf.Lerp(.15f, 1f, day)) * (1f - cloud * .6f);
+            // the sun climbs from the east and sets in the west, but never drops below 6 degrees while it is up
+            // (a grazing angle still throws long shadows); the moon rides higher, opposite the sun
+            float altitude = Mathf.Asin(Mathf.Clamp(sunHeight, -1f, 1f)) * Mathf.Rad2Deg;
+            float elevation = sunHeight >= 0f ? Mathf.Max(altitude, 6f) : Mathf.Lerp(28f, 55f, Mathf.Clamp01(-sunHeight * 2f));
+            float yaw = sunYaw + (t - .5f) * 160f + (sunHeight >= 0f ? 0f : 180f);
+            sun.transform.rotation = Quaternion.Euler(elevation, yaw, 0f);
+            Color dayCol = Color.Lerp(look.sunDay, look.sunDusk, dusk * dusk);
+            sun.color = sunHeight < 0f ? look.moon : dayCol;
+            sun.intensity = (sunHeight < 0f ? look.moonIntensity * Mathf.Clamp01(-sunHeight * 4f + .3f) : look.sunIntensity * Mathf.Lerp(.25f, 1f, day)) * (1f - cloud * .6f);
         }
-        Color amb = Color.Lerp(new Color(.08f, .09f, .15f), new Color(.6f, .64f, .7f), day) * (1f - cloud * .35f);
-        RenderSettings.ambientLight = amb;
-        RenderSettings.fogColor = Color.Lerp(amb, new Color(.62f, .66f, .7f) * Mathf.Lerp(.25f, 1f, day), .6f);
-        RenderSettings.fogDensity = Mathf.Lerp(.002f, .045f, fog);
-        if (sky && sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", Mathf.Lerp(.12f, 1.25f, day) * (1f - cloud * .45f));
+
+        // ambient: sky-coloured from above, warm bounce at the horizon, dark earth below
+        float grey = cloud * .35f;
+        Color duskWarm = look.sunDusk * .55f;
+        Color aSky = Color.Lerp(look.nightSky, look.ambSky, day), aEq = Color.Lerp(look.nightEquator, look.ambEquator, day), aGr = Color.Lerp(look.nightGround, look.ambGround, day);
+        aEq = Color.Lerp(aEq, duskWarm, dusk * .45f * day + dusk * .25f);
+        RenderSettings.ambientSkyColor = Desat(aSky, grey); RenderSettings.ambientEquatorColor = Desat(aEq, grey); RenderSettings.ambientGroundColor = Desat(aGr, grey);
+
+        Color fogCol = Color.Lerp(look.nightFog, look.fog, day);
+        fogCol = Color.Lerp(fogCol, look.sunDusk * .8f, dusk * .3f);
+        RenderSettings.fogColor = Desat(fogCol, cloud * .5f);
+        RenderSettings.fogDensity = Mathf.Max(look.fogDensity, Mathf.Lerp(.002f, .045f, fog));
+
+        if (sky)
+        {
+            if (sky.HasProperty("_Exposure")) sky.SetFloat("_Exposure", Mathf.Lerp(.18f, look.skyExposure, day) * (1f - cloud * .45f));
+            if (sky.HasProperty("_SkyTint")) sky.SetColor("_SkyTint", Color.Lerp(look.skyTint, new Color(.5f, .5f, .5f), cloud * .6f));
+            if (sky.HasProperty("_GroundColor")) sky.SetColor("_GroundColor", Color.Lerp(look.nightFog, look.ground, day));
+            if (sky.HasProperty("_AtmosphereThickness")) sky.SetFloat("_AtmosphereThickness", look.atmosphere + dusk * .6f + cloud * .4f);
+        }
 
         // rain follows you (only nearby drops are drawn, cheap enough for Quest)
         var cam = Camera.main;
@@ -88,8 +127,9 @@ public class ShardlightSky : MonoBehaviour
             var em = drops.emission; em.rateOverTime = 700f * rain;
             rainSound.volume = .35f * rain;
         }
-        visibility = Mathf.Lerp(.55f, 1f, day) * (1f - fog * .4f) * (1f - rain * .15f);
     }
+
+    static Color Desat(Color c, float amount) { float g = c.grayscale; return Color.Lerp(c, new Color(g, g, g, c.a), amount); }
 
     Weather Pick() { float r = Random.value; return r < .45f ? Weather.Clear : r < .7f ? Weather.Cloudy : r < .9f ? Weather.Rain : Weather.Fog; }
 

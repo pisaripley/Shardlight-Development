@@ -300,6 +300,7 @@ public class ShardlightHUD : MonoBehaviour
         Img(disk, circle, panel); disk.gameObject.AddComponent<Mask>();
         world = Rect("World", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
         searchArea = Img(Rect("Search Area", world, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero), circle, Color.clear);   // shared red area enemies sweep after losing you
+        ShardMap.AttachMinimap(world);                       // the level's painted map under the blips (if it has one)
         var you = Cone(disk, 32f, 30f); you.color = new Color(gold.r, gold.g, gold.b, .45f);
         Img(Rect("You", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 10), circle, gold).rectTransform.pivot = new Vector2(.5f, .5f);
         rim = Img(frame, ring, gold);
@@ -326,6 +327,7 @@ public class ShardlightHUD : MonoBehaviour
             foreach (RectTransform c in canvasRT)
                 if (c.anchorMin == c.anchorMax)
                     c.localRotation = Quaternion.Euler((c.anchorMin.y - .5f) * -24f, (c.anchorMin.x - .5f) * 44f, 0f);
+        ShardMap.AttachWorldMap(canvasRT, hint ? hint.font : null);   // full map (M / View / Pause > Map), drawn over the rest of the HUD
         built = true;
         PrepareIntro();
         if (showSnapshot) PlayerSnapshot.Get();            // start tracking your movement now, so the photo catches you mid-action
@@ -743,6 +745,7 @@ public class ShardlightHUD : MonoBehaviour
         rim.color = Color.Lerp(gold, detected, Mathf.InverseLerp(radarRange, radarRangeDiscovered, range));
         float r = radarSize * .5f, ppm = (r - 4f) / range, edge = r - 10f, y = cam.eulerAngles.y;
         world.localRotation = Quaternion.Euler(0, 0, y);   // forward is always up
+        ShardMap.UpdateMinimap(cam.position, ppm); ShardMap.Tick(cam);
         northRT.anchoredPosition = new Vector2(-Mathf.Sin(y * Mathf.Deg2Rad), Mathf.Cos(y * Mathf.Deg2Rad)) * (r - 14f);
 
         while (blips.Count < golems.Length) blips.Add(new Blip
