@@ -13,6 +13,17 @@ public class LocationDoor : MonoBehaviour
 {
     public string leadsTo = "Castle Interior";
     public string label = "Enter the castle";
+    [Tooltip("Stays shut until this story flag is set (e.g. puzzle:rune_gate). Empty = always open.")] public string requiresFlag = "";
+    [Tooltip("...or until this mission is passed (for saves from before the lock existed).")] public string orMissionDone = "";
+    public string lockedHint = "The way is sealed. Solve the {rune lock} first.";
+    [Tooltip("Also stays shut until the player carries this shard (e.g. Warmth). Empty = no shard needed.")] public string requiresShard = "";
+    bool Locked => (!string.IsNullOrEmpty(requiresFlag) && !Story.Has(requiresFlag) && (string.IsNullOrEmpty(orMissionDone) || !ShardMissions.IsDone(orMissionDone)))
+                || (!string.IsNullOrEmpty(requiresShard) && !ShardlightHUD.HasShard(requiresShard));
+    float lockedSaid = -9f;
+    [Tooltip("Invisible (no ring, beam or glow) until unlocked, then it lights up.")] public bool hiddenWhileLocked = false;
+    [Tooltip("Ends the chapter instead of loading Leads To: passes this mission, shows the outro, then the next chapter.")] public string endsChapterWithMission = "";
+    [TextArea(1, 2)] public string outro = "";
+    Transform beam; bool wasLocked;
 
     static string arrivingFrom; static float arrivedAt;
     Transform ring; Light glow; bool busy; Material beamMat;
@@ -54,6 +65,7 @@ public class LocationDoor : MonoBehaviour
         if (sh) { beamMat.SetFloat("_Surface", 1f); beamMat.SetFloat("_Blend", 2f); beamMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); beamMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One); beamMat.SetFloat("_ZWrite", 0f); beamMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); beamMat.renderQueue = 3000; }
         var b = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(b.GetComponent<Collider>());
         b.name = "Beam"; b.transform.SetParent(transform, false); b.transform.localPosition = Vector3.up * 4f; b.transform.localScale = new Vector3(1.6f, 4f, 1.6f);
+        beam = b.transform; wasLocked = Locked;
         var br = b.GetComponent<Renderer>(); br.sharedMaterial = beamMat; br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; br.receiveShadows = false;
         var lg = new GameObject("Glow"); lg.transform.SetParent(transform, false); lg.transform.localPosition = new Vector3(0f, 1.2f, 0f);
         glow = lg.AddComponent<Light>(); glow.type = LightType.Point; glow.color = c; glow.range = 4f; glow.intensity = 1.2f; glow.shadows = LightShadows.None;
@@ -64,17 +76,35 @@ public class LocationDoor : MonoBehaviour
         float p = .5f + .5f * Mathf.Sin(Time.time * 1.6f);            // slow breathing, never a flash
         if (ring) ring.localScale = new Vector3(1.5f + .2f * p, .01f, 1.5f + .2f * p);
         if (glow) glow.intensity = .8f + .6f * p;
-        if (beamMat) { var bc = Blue; bc.a = .22f + .1f * p; beamMat.color = bc; if (beamMat.HasProperty("_BaseColor")) beamMat.SetColor("_BaseColor", bc); }
+        bool locked = Locked;
+        if (ring) ring.gameObject.SetActive(!locked);   // no "walk in here" ring while it's sealed
+        if (hiddenWhileLocked) { if (beam) beam.gameObject.SetActive(!locked); if (glow) glow.enabled = !locked; }
+        if (wasLocked && !locked) ShardlightHUD.PlayChime(2);   // it just opened
+        wasLocked = locked;
+        if (hiddenWhileLocked && locked) return;
+        if (beamMat) { var bc = Locked ? new Color(.45f, .45f, .5f) : Blue; bc.a = (Locked ? .08f : .22f) + .1f * p; beamMat.color = bc; if (beamMat.HasProperty("_BaseColor")) beamMat.SetColor("_BaseColor", bc); }
         var cam = Camera.main;
-        if (cam && Vector3.Distance(cam.transform.position, transform.position) < 4f) ShardlightHUD.SetContext(label);
+        if (cam && Vector3.Distance(cam.transform.position, transform.position) < 4f) ShardlightHUD.SetContext(Locked ? "Sealed by the rune lock" : label);
     }
 
     void OnTriggerEnter(Collider other)
     {
         if (busy || Time.unscaledTime - arrivedAt < 2f || !Story.IsPlayer(other) || ShardlightFail.Showing) return;
+        if (Locked) { if (Time.unscaledTime - lockedSaid > 4f) { lockedSaid = Time.unscaledTime; ShardlightHUD.ShowHint(lockedHint, 4f); } return; }
+        if (!string.IsNullOrEmpty(endsChapterWithMission)) { busy = true; StartCoroutine(EndChapter()); return; }
         busy = true; arrivingFrom = gameObject.scene.name;
         Story.SaveShards();
         Story.Load(leadsTo, label.ToUpperInvariant());
+    }
+
+    IEnumerator EndChapter()
+    {
+        Story.Set("mission:" + endsChapterWithMission);
+        Story.Set("chapter:" + Story.Home(gameObject.scene.name));   // so the mission runner doesn't also end it
+        Story.LockMovement(true);
+        ShardlightHUD.PlayChime(1);
+        if (!string.IsNullOrEmpty(outro)) yield return ShardMissions.Card("CHAPTER COMPLETE", outro, 4f);
+        Story.NextChapter();
     }
 
     void OnDrawGizmos()

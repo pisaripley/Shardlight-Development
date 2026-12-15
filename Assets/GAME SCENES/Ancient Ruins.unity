@@ -28381,8 +28381,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::NPCDialogue
   npcName: Tomas
   lines:
-  - text: Careful, traveller. The golem has walked these halls since before the Keepers
-      fell.
+  - text: Careful, traveller. The golem has walked these halls since the Keepers
+      fell, and that was long ago.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -28394,8 +28394,24 @@ MonoBehaviour:
     giveItemName: 
     giveItemDescription: 
   - text: You look at this place as if you know it. As if you were here yesterday.
-    choices: []
+    choices:
+    - text: I was.
+      goTo: 2
+    - text: How do I get past the golem?
+      goTo: 3
     next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: Then the shards carried you through time as well as distance. It has been
+      a hundred years since the Lightstone broke.
+    choices: []
+    next: 3
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 
@@ -28407,7 +28423,7 @@ MonoBehaviour:
   - text: Stay out of its sight and keep low near the pillars. Your radar shows where
       it looks.
     choices: []
-    next: -2
+    next: 4
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 
@@ -28416,10 +28432,10 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: The last shard rests in the ruined hall, on what is left of the throne.
-      Go carefully.
+  - text: The ruined hall is ahead. The Shard of Echo rests on what is left of the
+      throne. Take it to the beacon, and Veyra wakes.
     choices: []
-    next: -2
+    next: -1
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 
@@ -311998,6 +312014,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LocationDoor
   leadsTo: Ruins Castle Interior
   label: Enter the ruined castle
+  requiresFlag: 
+  orMissionDone: 
+  lockedHint: The way is sealed. Solve the {rune lock} first.
+  hiddenWhileLocked: 0
+  endsChapterWithMission: 
+  outro: 
 --- !u!65 &1700310554
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -345059,7 +345081,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2761076317464921509, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 61.4
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 2761076317464921509, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345095,7 +345117,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4629949557446751720, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 32.34
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 4629949557446751720, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345127,7 +345149,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5740899532621172717, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 61.4
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 5740899532621172717, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345147,7 +345169,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6138403317414896613, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 35.73
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6138403317414896613, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345167,7 +345189,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6175758245592872033, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 34.8
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6175758245592872033, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345187,7 +345209,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6217459643612649047, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 39.07
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6217459643612649047, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -345235,7 +345257,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8900115943653004846, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 35.73
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 8900115943653004846, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_AnchoredPosition.x
@@ -353331,6 +353353,7 @@ MonoBehaviour:
   caughtClip: {fileID: 0}
   volume: 0.7
   spiritColor: {r: 0.55, g: 0.82, b: 1, a: 1}
+  vrTurnBeforeFollow: 40
 --- !u!114 &1932704973
 MonoBehaviour:
   m_ObjectHideFlags: 0

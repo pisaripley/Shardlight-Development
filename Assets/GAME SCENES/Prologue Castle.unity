@@ -110010,7 +110010,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9137032837993464747, guid: 4534b9cc6330aed499be54b02abf5283, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 9137032837993464747, guid: 4534b9cc6330aed499be54b02abf5283, type: 3}
       propertyPath: m_TagString
@@ -126965,6 +126965,56 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 704195521}
   m_Mesh: {fileID: 5189163450445995700, guid: 9abc605b5f5b456469e8b311275d38a4, type: 2}
+--- !u!1 &704266626
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 704266628}
+  - component: {fileID: 704266627}
+  m_Layer: 0
+  m_Name: Orb Puzzle (Shard)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &704266627
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 704266626}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab4fa33176af1294eb1df78bd68e6c50, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ShardCarryPuzzle
+  puzzleId: ball_gate
+  bowlOffset: {x: -10, y: 0, z: 2.5}
+  snapRadius: 0.7
+  introHint: Carry the glowing {orb} to the empty {bowl} on the other side of the
+    gate.
+  solvedHint: The orb settles into the bowl. The gate's seal breaks.
+--- !u!4 &704266628
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 704266626}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.5, y: -0.01999998, z: -26.5}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &704380685
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -152711,21 +152761,6 @@ MonoBehaviour:
     onDone:
       m_PersistentCalls:
         m_Calls: []
-  - id: hide_drill
-    hint: Sentry drill! Reach the {gate} without the guardian seeing you. Its light
-      shows where it looks. Getting caught just starts you over.
-    voice: {fileID: 0}
-    objective: Reach the gate without being seen
-    goal: 8
-    target: {fileID: 0}
-    radius: 2.5
-    itemKind: bow
-    seconds: 2
-    highlight: 1
-    resetPoint: {fileID: 0}
-    onDone:
-      m_PersistentCalls:
-        m_Calls: []
   onFinished:
     m_PersistentCalls:
       m_Calls: []
@@ -162468,6 +162503,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LocationDoor
   leadsTo: Castle Interior
   label: Enter the castle
+  requiresFlag: puzzle:ball_gate
+  orMissionDone: 
+  lockedHint: The gate is sealed. Carry the {light orb} to the empty bowl to open
+    it.
+  hiddenWhileLocked: 0
+  endsChapterWithMission: 
+  outro: 
 --- !u!65 &900698038
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -223690,7 +223732,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -4.9000044
+      value: -4.8
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalPosition.y
@@ -223698,11 +223740,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -33.099945
+      value: -26.2
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.9732485
+      value: 0.43548656
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalRotation.x
@@ -223710,7 +223752,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0.22975518
+      value: 0.90019524
       objectReference: {fileID: 0}
     - target: {fileID: 2033105197973300275, guid: 6206c14b6fb53694cb6b0bb8a41fcb9c, type: 3}
       propertyPath: m_LocalRotation.z
@@ -223807,7 +223849,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::NPCDialogue
   npcName: Maren
   lines:
-  - text: You felt it too, didn't you? The Lightstone went quiet just after dusk.
+  - text: You felt it too. The Lightstone went quiet just after dusk. In three hundred
+      years the Keepers' light has never once gone out over Veyra.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -223818,7 +223861,8 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Not dark. Quiet. Like a held breath.
+  - text: And now Lord Vane's guardians pace the walls, as if they were waiting for
+      it.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -223829,9 +223873,13 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: The steward's orders were to keep everyone out of the great hall. But there
-      is no steward any more. Just me.
-    choices: []
+  - text: The steward sealed the great hall before he vanished. The gate opens only
+      for the light.
+    choices:
+    - text: How do I open it?
+      goTo: 3
+    - text: Who were the Keepers?
+      goTo: 4
     next: -2
     completeObjectiveId: 
     addObjectiveId: 
@@ -223841,9 +223889,35 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Go in through the gate. Whatever happened, it happened in there.
+  - text: See the glowing orb on the pedestal to your right? Carry it to the empty
+      bowl on the far side of the gate. Grab it, walk it over, set it down in the
+      bowl.
     choices: []
-    next: -2
+    next: 5
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: They guarded the Lightstone, long ago. When the last of them fell, the
+      stone went on shining by itself. Until tonight.
+    choices: []
+    next: 3
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: Once the bowl holds the light, the seal breaks. Go in, and find out what
+      happened to our light.
+    choices: []
+    next: -1
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 
@@ -346611,7 +346685,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.w
-      value: -0.00000004371139
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.x
@@ -346619,7 +346693,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 9068904236308289189, guid: bb40a7ae0b6c4e34790acb5ea084ae09, type: 3}
       propertyPath: m_LocalRotation.z
@@ -355337,6 +355411,7 @@ MonoBehaviour:
   caughtClip: {fileID: 0}
   volume: 0.7
   spiritColor: {r: 0.55, g: 0.82, b: 1, a: 1}
+  vrTurnBeforeFollow: 40
 --- !u!114 &1932704973
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -395254,3 +395329,4 @@ SceneRoots:
   - {fileID: 1574385261}
   - {fileID: 1438986590}
   - {fileID: 1540350437}
+  - {fileID: 704266628}

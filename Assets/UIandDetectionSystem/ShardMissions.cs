@@ -34,20 +34,22 @@ public class ShardMissions : MonoBehaviour
         // ---- Chapter 1: Prologue Castle (grounds + great hall)
         new Mission { id = "p1", chapter = "Prologue Castle", name = "THE NIGHT THE LIGHT BROKE", tagline = "The Lightstone is silent. Something is wrong.", voice = "mission_p1",
             steps = new[] { new Step("Speak with {Maren} on the grounds", "talk:Maren"),
+                            new Step("Carry the {light orb} to the empty bowl by the gate", "id:ball_gate"),
                             new Step("Go into the {castle} through the gate", "visit:Castle Interior") } },
         new Mission { id = "p2", chapter = "Prologue Castle", name = "ASHES IN THE GREAT HALL", tagline = "The hall is empty. The light is gone.", voice = "mission_p2",
             outro = "Vane's guardians seize you and cast you out into the mountains.",
             steps = new[] { new Step("Speak with {Brother Aldric}", "talk:Aldric"),
-                            new Step("Go to the {throne} at the far end", "at:Castle Interior:0:12:3") } },
+                            new Step("Wake the {throne}: touch the sigil stones in order", "id:throne_sigils"),
+                            new Step("Step into the {blue light} before the throne", "at:Castle Interior:0:9.8:2") } },
         // ---- Chapter 2: Mountain Pass
         new Mission { id = "m1", chapter = "Mountain Pass", name = "CAST OUT", tagline = "The Watchers move only when you look away.", voice = "mission_m1",
             steps = new[] { new Step("Listen to {Kell}, the scout", "talk:Kell"),
-                            new Step("Escape the [Watchers]. Don't let them catch you", "survive:75"),
-                            new Step("Push on through the storm", "explore:90") } },
+                            new Step("Walk up the valley past the [Watchers]. Keep your eyes on them", "at:Mountain Pass:0:-24:6") } },
         new Mission { id = "m2", chapter = "Mountain Pass", name = "THROUGH THE IRON ARMY", tagline = "Vane's army holds the pass. Get through it.", voice = "mission_m2",
             outro = "Beyond the summit, the trees close in around you.",
             steps = new[] { new Step("Fight your way through the [Iron Army]", "army:3:4"),
-                            new Step("Claim the {Shard of Warmth} at the summit", "shard:Warmth") } },
+                            new Step("Claim the {Shard of Warmth} at the head of the valley", "shard:Warmth"),
+                            new Step("Step into the {blue light} to leave the mountains", "at:Mountain Pass:6:-13:2") } },
         // ---- Chapter 3: Forest
         new Mission { id = "f1", chapter = "Forest", name = "WHERE THE CRYSTALS SING", tagline = "Follow the song through the trees.", voice = "mission_f1",
             steps = new[] { new Step("Follow the crystal song", "reach:Crystalsv02:9"),
@@ -121,6 +123,7 @@ public class ShardMissions : MonoBehaviour
         for (StepIndex = from; StepIndex < m.steps.Length; StepIndex++)
         {
             var s = Resolve(m.steps[StepIndex]); string oid = "mission." + m.id + "." + StepIndex;
+            if (s.how.StartsWith("id:") && Story.Has("puzzle:" + s.how.Substring(3))) continue;   // puzzle already solved (and gone): never mention it
             explored = 0f; freeTime = 0f;
             ShardlightHUD.AddObjective(oid, s.text);
             ShardObjectiveMarker.Ensure();
@@ -190,6 +193,11 @@ public class ShardMissions : MonoBehaviour
             case "shard": foreach (var sp in FindObjectsByType<ShardPickup>(FindObjectsSortMode.None)) if (sp.shardName == p[1]) return sp.transform.position + Vector3.down * 1.1f; return null;
             case "talk": foreach (var n in FindObjectsByType<NPCDialogue>(FindObjectsSortMode.None)) if (p[1] == "*" || n.npcName == p[1]) return n.transform.position; return null;
             case "visit": foreach (var d in FindObjectsByType<LocationDoor>(FindObjectsSortMode.None)) if (d.leadsTo == p[1]) return d.transform.position; return null;
+            case "army": foreach (var sp in FindObjectsByType<ShardPickup>(FindObjectsSortMode.None)) return sp.transform.position + Vector3.down * 1.1f; return null;   // keep pointing the way on (the shard) while you fight
+            case "id":
+                foreach (var z in FindObjectsByType<ShardRunePuzzle>(FindObjectsSortMode.None)) if (z.puzzleId == p[1]) return z.transform.position - z.transform.forward * 2f;   // stand in front of the stones
+                foreach (var z in FindObjectsByType<ShardCarryPuzzle>(FindObjectsSortMode.None)) if (z.puzzleId == p[1]) return z.MarkerPosition;                             // the orb, then the bowl
+                return null;
         }
         return null;
     }

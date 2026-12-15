@@ -169,7 +169,7 @@ namespace Project.Forest
             if ((mouse != null && mouse.leftButton.wasPressedThisFrame) || (pad != null && ShardlightKeys.UsingGamepad && Cursor.lockState != CursorLockMode.Locked && !ShardlightMenus.IsOpen))
             { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }   // a controller takes over straight away: no click needed
             Vector2 movement = Vector2.zero;
-            if (pad != null && !ShardlightMenus.IsOpen)   // controller: left stick moves, right stick looks
+            if (pad != null && !ShardlightMenus.BlocksPlayer)   // controller: left stick moves, right stick looks
             {
                 var ls = Dead(pad.leftStick.ReadValue()); movement += ls;
                 var rs = Dead(pad.rightStick.ReadValue());
@@ -208,7 +208,7 @@ namespace Project.Forest
             if (grounded) airVelocity = velocity;                                  // remember how fast you're running
             else velocity = Vector3.Lerp(airVelocity, velocity, airControl);       // in the air: momentum + a little steering
 
-            if (grounded && !ShardlightMenus.IsOpen && ((Cursor.lockState == CursorLockMode.Locked && keyboard != null && keyboard.spaceKey.wasPressedThisFrame) || (pad != null && pad.buttonSouth.wasPressedThisFrame)))
+            if (grounded && !ShardlightMenus.BlocksPlayer && ((Cursor.lockState == CursorLockMode.Locked && keyboard != null && keyboard.spaceKey.wasPressedThisFrame) || (pad != null && pad.buttonSouth.wasPressedThisFrame)))
             {
                 float h = Mathf.Min(jumpHeight + airVelocity.magnitude * 0.04f, maxJumpHeight);   // sprinting adds a bit, capped
                 verticalSpeed = Mathf.Sqrt(2f * -Physics.gravity.y * h);

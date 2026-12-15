@@ -50712,10 +50712,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 017c5e3933235514c9520e1dace2a4b2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  jumpHeight: 0.9
-  maxJumpHeight: 1.2
-  gravity: -15
-  maxCarrySpeed: 6
   m_ActionAssets:
   - {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
 --- !u!143 &431494613
@@ -184286,7 +184282,8 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: These crystals remember the light. The Shard of Sight sleeps beside them.
+  - text: These crystals grew where the Shard of Sight fell. They remember the light,
+      and they show what was hidden.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -184297,10 +184294,21 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Take it. Then follow the path the trees open for you. It leads home, though
-      you won't like what home has become.
+  - text: Two shards now. The last, Echo, flew home. Back to where it all started.
     choices: []
     next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: Follow the path the trees open for you. It leads home, though you won't
+      like what home has become.
+    choices: []
+    next: -1
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 

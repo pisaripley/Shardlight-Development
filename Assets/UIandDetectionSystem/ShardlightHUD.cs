@@ -62,6 +62,7 @@ public class ShardlightHUD : MonoBehaviour
     [Header("Safety check (start of the level)")]
     [Tooltip("Pause at the start and ask the player to clear their space, then continue on the battle-cry pose (VR) or Enter (desktop).")]
     public bool safetyCheck = true;
+    static bool safetyShown;
     [Tooltip("Seconds the pose must be held.")] public float poseHold = 1f;
     [Tooltip("The warrior picture on the safety tab. Empty = loads BattleCry from a Resources folder.")] public Texture2D safetyImage;
     [Header("Layout")]
@@ -75,7 +76,7 @@ public class ShardlightHUD : MonoBehaviour
     public bool visor = true;
     [Tooltip("VR: how wide the visor wraps (degrees) and how far the lens sits from your eyes (metres). Kept to 64 or less so every corner stays inside the headset's view.")]
     public float visorWidthVR = 62f, visorRadiusVR = 1.6f;
-    const float VisorMaxVR = 64f;   // wider than this and the corner panels fall outside what each eye can see
+    const float VisorMaxVR = 64f, VisorVR = 50f;   // wider than this and the corner panels fall outside what each eye can see
     [Tooltip("Desktop: how much of the screen the visor covers (1 = edge to edge).")]
     [Range(.8f, 1f)] public float visorFillDesktop = .94f;
     [Tooltip("How much the lens wraps around you. 0 = flat, 1 = full helmet wrap. Keep it gentle (about 0.3-0.45).")]
@@ -225,6 +226,7 @@ public class ShardlightHUD : MonoBehaviour
         var go = new GameObject("HUD Canvas", typeof(RectTransform), typeof(Canvas));
         go.transform.SetParent(transform, false);
         canvasRT = (RectTransform)go.transform;
+
         var canvas = go.GetComponent<Canvas>();
         if (vr && !visor) { overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f); }   // VR: HUD never clips into walls
         if (visor) SetupVisor(go, canvas);
@@ -234,7 +236,10 @@ public class ShardlightHUD : MonoBehaviour
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var s = go.AddComponent<CanvasScaler>(); s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; s.referenceResolution = new Vector2(1920, 1080); s.matchWidthOrHeight = .5f;
         }
-        float m = vr ? 150f : 40f, k = vr ? 1.55f : 1f;      // VR: panels pulled in from the edges (lenses blur there) and everything larger
+        // VR: the visor is already inside the sharp middle of the view, so panels sit near its edges (spread out, not stacked
+        // in one corner) and are scaled so text reads at about 2 degrees tall. Layout: vitals then hints down the left,
+        // DISCOVERED + ammo top right, radar bottom right, objectives bottom centre.
+        float m = vr ? 40f : 40f, k = 1f;
         if (vr) panel.a = Mathf.Max(panel.a, .9f);            // darker backing: text stands out against bright sky and snow
 
         // whole screen: red shade when you take damage (drawn first, so everything else sits on top)
@@ -244,7 +249,7 @@ public class ShardlightHUD : MonoBehaviour
         var bd = Rect("Alert Border", canvasRT, Vector2.zero, Vector2.zero, Vector2.zero); bd.anchorMax = Vector2.one;
         border = Img(bd, Sdf(64, p => (32f - Mathf.Max(Mathf.Abs(p.x), Mathf.Abs(p.y))) / 22f - .5f, 24), Color.clear); border.type = Image.Type.Sliced;
         glowSprite = SoftGlow();
-        if (visor) BuildVisorFrame();
+        if (visor && !vr) BuildVisorFrame();   // VR: no frame, just the map and your stats
 
         // top left: health (heart) + stamina (bolt) bars
         var vt = Rect("Vitals", canvasRT, new Vector2(0, 1), new Vector2(m, -m), new Vector2(BarW + 70f, 110f)); vt.localScale = Vector3.one * k;
@@ -258,7 +263,7 @@ public class ShardlightHUD : MonoBehaviour
 
         // right under it: hint + shards + alert
         float tk = k * (PlayerPrefs.GetInt("bigText", 0) == 1 ? 1.25f : 1f);   // hint text size; "Large text" in Accessibility makes it bigger still
-        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 138f * k), new Vector2((vr ? 640 : 600) * tk, 10));   // clear gap under the bars, wide enough that hints don't wrap into a column
+        var tl = hintsPanel = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - (vr ? 150f : 138f) * k), new Vector2((vr ? 460 : 600) * tk, 10));   // clear gap under the bars, wide enough that hints don't wrap into a column
         var bg = Img(tl, rounded, new Color(panel.r, panel.g, panel.b, Mathf.Max(panel.a, .78f))); bg.type = Image.Type.Sliced;   // a touch darker so the words stand out over busy ground
         var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(28, 28, 22, 22); v.spacing = 14; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
         tl.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -270,8 +275,9 @@ public class ShardlightHUD : MonoBehaviour
         alertPips = Pips(a.transform, WantedSystem.MaxLevel, 120f * tk, tk);
 
         // bottom: objectives
-        var ob = Rect("Objectives", canvasRT, new Vector2(.5f, 0), new Vector2(0, m), new Vector2(vr ? 820 : 980, 150));
-        var pool = Img(Rect("Shadow", ob, new Vector2(.5f, .5f), new Vector2(0, -8), new Vector2(vr ? 1000 : 1150, 230)), SoftGlow(), new Color(0f, 0f, 0f, .5f)); pool.rectTransform.pivot = new Vector2(.5f, .5f);   // darkens bright scenes behind the words
+        var ob = Rect("Objectives", canvasRT, new Vector2(.5f, 0), new Vector2(0, m), new Vector2(vr ? 500 : 980, 150));
+        if (vr) { objGroup = ob.gameObject.AddComponent<CanvasGroup>(); objGroup.alpha = 0f; }   // VR: objectives only pop up for a few seconds when they change
+        var pool = Img(Rect("Shadow", ob, new Vector2(.5f, .5f), new Vector2(0, -8), new Vector2(vr ? 620 : 1150, 230)), SoftGlow(), new Color(0f, 0f, 0f, .5f)); pool.rectTransform.pivot = new Vector2(.5f, .5f);   // darkens bright scenes behind the words
         objMain = Text(ob, "", 30 * k, textColor, FontStyles.Bold); objMain.alignment = TextAlignmentOptions.Bottom; Fill(objMain.rectTransform, 0, 84);   // the objective, bold
         objExtra = Text(ob, "", 20 * k, textColor * .82f); objExtra.alignment = TextAlignmentOptions.Top; Fill(objExtra.rectTransform, 96, 54); objExtra.lineSpacing = 14;
 
@@ -297,7 +303,9 @@ public class ShardlightHUD : MonoBehaviour
         ammoBar = Img(Rect("Recharge", am, Vector2.zero, new Vector2(58f, 8f), new Vector2(106f, 4f)), null, gold);
 
         // bottom left: radar (disk masks cones/zones to a circle)
-        var frame = Rect("Radar", canvasRT, Vector2.zero, new Vector2(m, m), Vector2.one * radarSize); frame.localScale = Vector3.one * k;
+        // (VR: bottom right instead, so the left column is free for hints)
+        var frame = vr ? Rect("Radar", canvasRT, new Vector2(1, 0), new Vector2(-m, m), Vector2.one * radarSize) : Rect("Radar", canvasRT, Vector2.zero, new Vector2(m, m), Vector2.one * radarSize);
+        frame.localScale = Vector3.one * (vr ? .85f * k : k);
         var disk = Rect("Disk", frame, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * radarSize); disk.pivot = new Vector2(.5f, .5f);
         Img(disk, circle, panel); disk.gameObject.AddComponent<Mask>();
         world = Rect("World", disk, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero);
@@ -324,7 +332,8 @@ public class ShardlightHUD : MonoBehaviour
             hitX = Img(Rect("Hit marker", reticle.transform, new Vector2(.5f, .5f), Vector2.zero, Vector2.one * 36f), Sdf(64, p => Seg(new Vector2(Mathf.Abs(p.x), Mathf.Abs(p.y)), new Vector2(9, 9), new Vector2(19, 19)) - 2.5f, 0), Color.clear);
         }
 
-        if (safetyCheck) BuildSafety();   // every time a level loads
+        // only at the very start of the story (the first scene), once per play session
+        if (safetyCheck && !safetyShown && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == Story.Chapters[0]) { safetyShown = true; BuildSafety(); }
         if (vr && !visor)   // curve the visor: corner panels turn in to face your eyes, like a helmet display
             foreach (RectTransform c in canvasRT)
                 if (c.anchorMin == c.anchorMax)
@@ -350,6 +359,8 @@ public class ShardlightHUD : MonoBehaviour
         if (ctx) { var m = Markup(contextText); if (context.text != m) context.text = m; }
         int w = WantedSystem.Level;
         alertRow.SetActive(w > 0);
+        if (vr && hintsPanel) { bool any = Time.time < hintUntil || ctx || w > 0; if (hintsPanel.gameObject.activeSelf != any) hintsPanel.gameObject.SetActive(any); }   // VR: the panel only shows while it has something to say
+        if (objGroup) objGroup.alpha = Mathf.MoveTowards(objGroup.alpha, Time.unscaledTime < vrPingUntil && !ShardlightMenus.IsOpen ? 1f : 0f, Time.unscaledDeltaTime * 2f);
         for (int i = 0; i < alertPips.Length; i++) alertPips[i].color = i < w ? detected : new Color(1, 1, 1, .15f);
         Discovered();
         Alerts();
@@ -531,7 +542,7 @@ public class ShardlightHUD : MonoBehaviour
         AddIntro("Visor Frame", Vector2.zero, 0f);
         AddIntro("Vitals", new Vector2(-70f, 0f), .15f);
         AddIntro("Hints", new Vector2(-70f, 0f), .3f);
-        AddIntro("Radar", new Vector2(-50f, -40f), .45f);
+        AddIntro("Radar", new Vector2(vr ? 50f : -50f, -40f), .45f);   // slides in from its own corner
         AddIntro("Objectives", new Vector2(0f, -50f), .6f);
         BeginIntro();
     }
@@ -825,10 +836,34 @@ public class ShardlightHUD : MonoBehaviour
             return;
         }
         if (!built || !vr || !cam) return;
-        var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
-        hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
+        hudRot = VrHudRotation();
         canvasRT.SetPositionAndRotation(cam.position + hudRot * Vector3.forward * vrHudDistance, hudRot);
     }
+
+    // VR: the HUD stays level at the horizon and does NOT turn or tilt with your head, so you can move your eyes and
+    // head to read any corner of it. It moves with you as you walk, and only swings round (smoothly) once you've
+    // turned your body more than vrTurnBeforeFollow degrees away from it.
+    float hudYaw; bool hudTurning; bool hudPlaced;
+    [Tooltip("VR: how far (degrees) you can turn away from the HUD before it swings round to face you again.")] public float vrTurnBeforeFollow = 40f;
+    Quaternion VrHudRotation()
+    {
+        var f = Vector3.ProjectOnPlane(cam.forward, Vector3.up);
+        float yaw = f.sqrMagnitude > .01f ? Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg : hudYaw;
+        if (!hudPlaced) { hudYaw = yaw; hudPlaced = true; }
+        float off = Mathf.Abs(Mathf.DeltaAngle(hudYaw, yaw));
+        if (off > vrTurnBeforeFollow) hudTurning = true;
+        if (hudTurning)
+        {
+            hudYaw = Mathf.LerpAngle(hudYaw, yaw, 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime));
+            if (off < 2f) hudTurning = false;
+        }
+        return Quaternion.Euler(0f, hudYaw, 0f);
+    }
+
+    // VR: only the map and your stats stay up. Objectives pop up for a few seconds when they change, then go.
+    RectTransform hintsPanel; CanvasGroup objGroup; float vrPingUntil;
+    /// VR: shows the current objective for a few seconds.
+    public static void PingVR(float seconds = 4f) { var h = Instance; if (h) h.vrPingUntil = Mathf.Max(h.vrPingUntil, Time.unscaledTime + seconds); }
 
     // ---------------------------------------------------------------- visor (helmet-style HUD)
     // The HUD is drawn flat, out of sight, by a private camera into a texture. That texture is shown on a curved
@@ -840,13 +875,13 @@ public class ShardlightHUD : MonoBehaviour
         VisorAngles(camC, out visorH, out visorV);
         canvas.renderMode = RenderMode.WorldSpace;
         go.transform.SetParent(null, false);                                  // lives on its own, far below the world
-        float ch = vr ? 900f * Mathf.Sqrt(visorH / 86f) : 1080f;              // VR: a narrower visor gets a slightly tighter layout, so text stays readable
+        float ch = vr ? 20f * visorV : 1080f;                                 // VR: 20 canvas units per degree, so text size in the eye doesn't depend on the visor's size
         canvasRT.sizeDelta = new Vector2(ch * visorH / visorV, ch);           // same shape as the lens, so nothing stretches in the middle
         canvasRT.localScale = Vector3.one * .001f;
         canvasRT.SetPositionAndRotation(new Vector3(0f, -10000f, 0f), Quaternion.identity);
 
         int w = vr ? 2048 : Mathf.Clamp(Screen.width, 1280, 2560), h = Mathf.Max(256, Mathf.RoundToInt(w * visorV / visorH));
-        visorRT = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { name = "HUD Visor", useMipMap = false, antiAliasing = 1 };
+        visorRT = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { name = "HUD Visor", useMipMap = false, antiAliasing = 1 };   // 24 = with stencil, so the radar's circular Mask clips its map
         visorRT.Create();
         visorCam = new GameObject("HUD Visor Camera").AddComponent<Camera>();
         visorCam.transform.SetPositionAndRotation(canvasRT.position - Vector3.forward, Quaternion.identity);
@@ -872,7 +907,7 @@ public class ShardlightHUD : MonoBehaviour
 
     void VisorAngles(Camera c, out float h, out float v)
     {
-        if (vr || !c) { h = Mathf.Min(visorWidthVR, VisorMaxVR); v = h * 9f / 16f; return; }   // (scenes saved with the old 86 get capped too)
+        if (vr || !c) { h = Mathf.Min(visorWidthVR, VisorVR); v = h * .72f; return; }   // 50 x 36 degrees: the comfortable middle of the view   // taller than 16:9 (about 45 degrees), so panels have room above and below; (scenes saved with the old 86 get capped too)
         float vf = c.fieldOfView, hf = 2f * Mathf.Atan(Mathf.Tan(vf * .5f * Mathf.Deg2Rad) * c.aspect) * Mathf.Rad2Deg;
         h = hf * visorFillDesktop; v = vf * visorFillDesktop;
     }
@@ -943,12 +978,7 @@ public class ShardlightHUD : MonoBehaviour
                 visorMesh.sharedMesh = VisorLens(c);
             }
         }
-        if (vr)   // turns and tilts with your head (never rolls), with a slight lag so it feels worn, not glued
-        {
-            var e = cam.eulerAngles; var target = Quaternion.Euler(e.x, e.y, 0f);
-            hudRot = Time.frameCount < 5 ? target : Quaternion.Slerp(hudRot, target, 1f - Mathf.Exp(-vrFollow * Time.unscaledDeltaTime));
-            visorTf.SetPositionAndRotation(cam.position, hudRot);
-        }
+        if (vr) visorTf.SetPositionAndRotation(cam.position, VrHudRotation());
         else visorTf.SetPositionAndRotation(cam.position, cam.rotation);
 
         // the frame breathes softly and warms toward red when you're spotted (smooth, never flashing)
@@ -1014,7 +1044,7 @@ public class ShardlightHUD : MonoBehaviour
     {
         if (!built) return;
         var main = objectives.Find(o => !o.optional) ?? (objectives.Count > 0 ? objectives[0] : null);
-        objMain.text = main == null ? "" : Format(main);
+        var newMain = main == null ? "" : Format(main); if (newMain != objMain.text && newMain != "") PingVR(6f); objMain.text = newMain;
         var extra = new List<string>();
         foreach (var o in objectives) if (o != main && extra.Count < 2) extra.Add(Format(o));
         objExtra.text = string.Join("\n", extra);

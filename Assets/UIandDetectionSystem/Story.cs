@@ -116,6 +116,12 @@ public static class Story
         PlayerPrefs.SetString(K + "flags", PlayerPrefs.GetString(K + "flags", "|") + flag + "|"); PlayerPrefs.Save();
     }
 
+    public static void Unset(string flag)
+    {
+        if (string.IsNullOrEmpty(flag) || !Has(flag)) return;
+        PlayerPrefs.SetString(K + "flags", PlayerPrefs.GetString(K + "flags", "|").Replace("|" + flag + "|", "|")); PlayerPrefs.Save();
+    }
+
     // ---------------------------------------------------------------- shards between chapters
     static List<string> HudShards()
     {
