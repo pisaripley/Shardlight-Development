@@ -110,7 +110,7 @@ public class ShardlightCredits : MonoBehaviour
     void ReadScript()
     {
         var file = Resources.Load<TextAsset>("Credits/Credits");
-        string text = file ? file.text : "[intro]\ntitle | SHARDLIGHT\n[Team]\nMade by | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron";
+        string text = file ? file.text : "[intro]\ntitle | SHARD\n[Team]\nMade by | Pisa Ripley, Keith Gutierrez, Seth Goodman, Jonathan Bergeron";
         string section = "";
         foreach (var raw in text.Split('\n'))
         {
@@ -232,12 +232,12 @@ public class ShardlightCredits : MonoBehaviour
         secL = Img(Rect("Section Line", root), new Color(gold.r, gold.g, gold.b, 0f)).rectTransform; Place(secL, new Vector2(0, 300), new Vector2(0, 1.5f));
         secR = Img(Rect("Section Line", root), new Color(gold.r, gold.g, gold.b, 0f)).rectTransform; Place(secR, new Vector2(0, 300), new Vector2(0, 1.5f));
         tally = Label(root, "", 17, ink * new Color(1, 1, 1, .5f), TextAlignmentOptions.Center); tally.characterSpacing = 3; Place(tally.rectTransform, new Vector2(0, -352), new Vector2(1300, 34));   // bottom centre, clear of the glass
-        skipHint = Label(root, vr ? "Hold B to skip" : "Hold Esc to skip", 16, ink * new Color(1, 1, 1, .35f), TextAlignmentOptions.Center); skipHint.characterSpacing = 4; Place(skipHint.rectTransform, new Vector2(0, -400), new Vector2(600, 30));
+        skipHint = Label(root, vr ? "Hold B to skip" : ShardlightKeys.UsingGamepad ? (ShardlightKeys.PlayStation ? "Hold Circle to skip" : "Hold B to skip") : "Hold Esc to skip", 16, ink * new Color(1, 1, 1, .35f), TextAlignmentOptions.Center); skipHint.characterSpacing = 4; Place(skipHint.rectTransform, new Vector2(0, -400), new Vector2(600, 30));
     }
 
     void BuildIntro()
     {
-        string title; if (!intro.TryGetValue("title", out title)) title = "SHARDLIGHT";
+        string title; if (!intro.TryGetValue("title", out title)) title = "SHARD";
         // the title, one letter per note of the opening piano run
         float size = 96f, gap = 18f, w = 0f; var widths = new List<float>();
         var probe = Label(stage, "", size, ink, TextAlignmentOptions.Center);

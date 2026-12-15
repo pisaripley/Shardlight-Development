@@ -23,6 +23,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/GAME SCENES/Prologue Castle.unity
     guid: 1402eb027cb250340a0d8fd12f678d11
+  - enabled: 1
+    path: Assets/GAME SCENES/Castle Interior.unity
+    guid: 662ec21d3d342064dac6d2248b46fb54
+  - enabled: 1
+    path: Assets/GAME SCENES/Castle Keep.unity
+    guid: 66eda8640eb84b746ade105b2ebb34cc
+  - enabled: 1
+    path: Assets/GAME SCENES/Ruins Castle Interior.unity
+    guid: 7584c79edebdb164f8052bcf77636609
+  - enabled: 1
+    path: Assets/GAME SCENES/Ruins Interior.unity
+    guid: 3e123787f117b4f41b42fc41f6b59dc4
   m_configObjects:
     Unity.XR.Oculus.Settings: {fileID: 11400000, guid: bfa1182bd221b4ca89619141f66f1260, type: 2}
     Unity.XR.WindowsMR.Settings: {fileID: 11400000, guid: dc5a169419fa04987b057f65238cf3ba, type: 2}

@@ -49,6 +49,9 @@ namespace Project.Forest
         public float sprintFov = 8f; [Range(0f, 1f)] public float sprintVignette = .35f;
         [Range(0f, .9f)] public float lookSmoothing = .5f; [Range(0f, 1f)] public float motionBlur = .3f;   // 0 = off
         Vector2 look; Volume blurVolume; bool savedPost;
+        [Tooltip("Controller: how fast the right stick turns you (degrees per second at full tilt).")] public float stickLookSpeed = 170f;
+        [Tooltip("Controller: invert the right stick's up/down.")] public bool invertStickY = false;
+        bool padSprint;   // L3 toggles sprint; it switches off when you stop moving
         float bob, dip, fov, sprint; bool wasGrounded = true; Camera cam; UnityEngine.UI.Image edges;
 
         readonly List<Behaviour> disabledXR = new List<Behaviour>();
@@ -160,11 +163,24 @@ namespace Project.Forest
             if (!DesktopActive || !Application.isFocused) return;
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
+            var pad = Gamepad.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             { ReleaseCursor(); return; }
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame)
-            { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+            if ((mouse != null && mouse.leftButton.wasPressedThisFrame) || (pad != null && ShardlightKeys.UsingGamepad && Cursor.lockState != CursorLockMode.Locked && !ShardlightMenus.IsOpen))
+            { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }   // a controller takes over straight away: no click needed
             Vector2 movement = Vector2.zero;
+            if (pad != null && !ShardlightMenus.IsOpen)   // controller: left stick moves, right stick looks
+            {
+                var ls = Dead(pad.leftStick.ReadValue()); movement += ls;
+                var rs = Dead(pad.rightStick.ReadValue());
+                rs = new Vector2(Mathf.Sign(rs.x) * rs.x * rs.x, Mathf.Sign(rs.y) * rs.y * rs.y);   // gentle near the centre, quick at full tilt
+                float slow = ShardlightHUD.Aiming ? .45f : 1f;                                       // steadier while aiming
+                transform.Rotate(0f, rs.x * stickLookSpeed * slow * Time.deltaTime, 0f, Space.World);
+                pitch = Mathf.Clamp(pitch - rs.y * stickLookSpeed * .75f * slow * Time.deltaTime * (invertStickY ? -1f : 1f), -80f, 80f);
+                view.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                if (pad.leftStickButton.wasPressedThisFrame) padSprint = !padSprint;
+                if (ls.sqrMagnitude < .04f) padSprint = false;
+            }
             if (Cursor.lockState == CursorLockMode.Locked)
             {
                 if (mouse != null)
@@ -176,12 +192,12 @@ namespace Project.Forest
                 }
                 if (keyboard != null)
                 {
-                    movement.x = (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);
-                    movement.y = (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
+                    movement.x += (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f);   // adds to the stick, so both work
+                    movement.y += (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f);
                 }
             }
             movement = Vector2.ClampMagnitude(movement, 1f);
-            bool sprint = keyboard != null && keyboard.leftShiftKey.isPressed && movement.sqrMagnitude > .01f && !ShardlightHUD.Exhausted;
+            bool sprint = ((keyboard != null && keyboard.leftShiftKey.isPressed) || padSprint) && movement.sqrMagnitude > .01f && !ShardlightHUD.Exhausted;
             float speed = sprint ? sprintSpeed : walkSpeed;
             var velocity = (transform.right * movement.x + transform.forward * movement.y) * speed;
             bool grounded = body.isGrounded;
@@ -192,7 +208,7 @@ namespace Project.Forest
             if (grounded) airVelocity = velocity;                                  // remember how fast you're running
             else velocity = Vector3.Lerp(airVelocity, velocity, airControl);       // in the air: momentum + a little steering
 
-            if (grounded && Cursor.lockState == CursorLockMode.Locked && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            if (grounded && !ShardlightMenus.IsOpen && ((Cursor.lockState == CursorLockMode.Locked && keyboard != null && keyboard.spaceKey.wasPressedThisFrame) || (pad != null && pad.buttonSouth.wasPressedThisFrame)))
             {
                 float h = Mathf.Min(jumpHeight + airVelocity.magnitude * 0.04f, maxJumpHeight);   // sprinting adds a bit, capped
                 verticalSpeed = Mathf.Sqrt(2f * -Physics.gravity.y * h);
@@ -235,13 +251,15 @@ namespace Project.Forest
             edges.sprite = Sprite.Create(t, new Rect(0, 0, 32, 32), Vector2.one * .5f); edges.raycastTarget = false; edges.color = Color.clear;
         }
 
+        static Vector2 Dead(Vector2 v) { float m = v.magnitude; return m < .15f ? Vector2.zero : v / m * Mathf.InverseLerp(.15f, 1f, m); }   // ignore stick drift
+
         void OnApplicationFocus(bool focused) { if (!focused && DesktopActive) ReleaseCursor(); }
         void OnDisable() { if (DesktopActive) ReleaseCursor(); }
         static void ReleaseCursor() { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
         void OnGUI()
         {
-            if (DesktopActive && Cursor.lockState != CursorLockMode.Locked)
-                GUI.Box(new Rect(12, 12, 440, 28), "Click to explore | WASD move | Mouse look | Shift sprint | Esc cursor");
+            if (DesktopActive && Cursor.lockState != CursorLockMode.Locked && !ShardlightKeys.UsingGamepad)   // no "click to explore" when a controller is in use
+                GUI.Box(new Rect(12, 12, 560, 28), "Click to explore | WASD move | Mouse look | Shift sprint | Esc cursor | or just pick up a controller");
         }
     }
 }

@@ -462,6 +462,8 @@ public sealed class WristInventory : MonoBehaviour
         if (desktopOpen && kb != null && kb.escapeKey.wasPressedThisFrame) desktopOpen = false;
         for (int i = 0; i < holsters.Count && i < 9; i++)
             if (kb != null && kb[Key.Digit1 + i].wasPressedThisFrame) Pick(i);
+        var pad = Gamepad.current;
+        if (pad != null) { if (pad.leftShoulder.wasPressedThisFrame) queuedScroll--; if (pad.rightShoulder.wasPressedThisFrame) queuedScroll++; }   // L1 / R1: previous / next
         if (queuedScroll != 0)   // wheel: next / previous filled slot
         {
             int dir = Math.Sign(queuedScroll); queuedScroll = 0;
@@ -472,10 +474,11 @@ public sealed class WristInventory : MonoBehaviour
                 if (ItemFor(i) != null) { Pick(i, true); break; }
             }
         }
-        if (ShardlightKeys.Down("Hold item")) { if (held) PutAway(); else TakeOut(); showUntil = Time.unscaledTime + 2f; }
+        if (ShardlightKeys.Down("Hold item")) { if (held) PutAway(); else TakeOut(); showUntil = Time.unscaledTime + 2f; }   // F / Triangle
         bool locked = Cursor.lockState == CursorLockMode.Locked;               // (the click that locks the cursor isn't a use)
-        if (locked && wasLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) Use();
-        bool wantAim = locked && held && !busy && (heldKind == "bow" || heldKind == "bomb") && Mouse.current != null && Mouse.current.rightButton.isPressed;
+        if ((locked && wasLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) || (pad != null && pad.rightTrigger.wasPressedThisFrame)) Use();   // click / R2
+        bool aimHeld = (locked && Mouse.current != null && Mouse.current.rightButton.isPressed) || (pad != null && pad.leftTrigger.isPressed);                           // right mouse / L2
+        bool wantAim = held && !busy && (heldKind == "bow" || heldKind == "bomb") && aimHeld;
         aiming = wantAim && ShardlightHUD.UseStamina(aimDrain * Time.deltaTime);   // drops when stamina runs out
         ShardlightHUD.Aiming = aiming;
         if (held && !busy) Pose();
@@ -519,7 +522,9 @@ public sealed class WristInventory : MonoBehaviour
             cells[i].rectTransform.localScale = Vector3.one * Mathf.MoveTowards(cells[i].rectTransform.localScale.x, on ? 1.1f : 1f, Time.unscaledDeltaTime * 2f);
         }
         var sel = held ? Inventory.Items.Find(x => x.id == heldId) : null;
-        barName.text = sel != null ? sel.name.ToUpperInvariant() : "1-" + Mathf.Min(9, cells.Count) + "  CHOOSE     F  PUT AWAY     CLICK  USE";
+        string hint = !ShardlightKeys.UsingGamepad ? "1-" + Mathf.Min(9, cells.Count) + "  CHOOSE     F  PUT AWAY     CLICK  USE"
+                    : ShardlightKeys.PlayStation ? "L1 / R1  CHOOSE     TRIANGLE  PUT AWAY     R2  USE     L2  AIM" : "LB / RB  CHOOSE     Y  PUT AWAY     RT  USE     LT  AIM";
+        barName.text = sel != null ? sel.name.ToUpperInvariant() : hint;
     }
 
     // ---------------------------------------------------------------- building the visuals

@@ -18,7 +18,7 @@ public class StudioIntro : MonoBehaviour
     public Color glass = new Color(.93f, .91f, .88f), liquid = new Color(1f, .22f, .06f), accent = new Color(1f, .45f, .1f);   // bone-white hat, fire red, hot orange
 
     const int Layer = 31;   // the intro draws on its own layer with its own camera, above everything in the menu
-    CanvasGroup all; Image fill, bar, glowBg, hatImg, tipL, tipR; TextMeshProUGUI tag, word, sub; AudioSource sfx, voices; Camera view; float oldScale; RectTransform rootRt; Vector3 rootScale;
+    CanvasGroup all; Image fill, bar, glowBg, hatImg, tipL, tipR; TextMeshProUGUI tag, word, sub, skipText; Image skipBar; float skipHold; UnityEngine.InputSystem.InputAction skipIn; AudioSource sfx, voices; Camera view; float oldScale; RectTransform rootRt; Vector3 rootScale;
     RectTransform[] bubbles = new RectTransform[28], smoke = new RectTransform[6];   // embers and smoke
     Vector2[] ePos = new Vector2[28], eVel = new Vector2[28]; float[] eLife = new float[28], eMax = new float[28], eSize = new float[28]; bool burst;
     static readonly Color Molten = new Color(1f, .52f, .18f), Ember = new Color(1f, .85f, .45f), DeepRed = new Color(.62f, .1f, .04f);
@@ -63,13 +63,14 @@ public class StudioIntro : MonoBehaviour
         for (float t = 0f; t < length; t = sfx.isPlaying ? Mathf.Max(t, sfx.time) : t + Time.unscaledDeltaTime)
         {
             float b = t - Boom;
-            if (b < 0f) { if (t > 1f && AnyButton()) break; yield return null; continue; }   // still dark
+            if (b < 0f) { if (SkipHeld()) break; yield return null; continue; }   // still dark
 
             all.alpha = Mathf.Clamp01((length - t) / .8f);                                                    // gentle fade at the very end
             Reveal(b, Time.unscaledDeltaTime);
-            if (t > 1f && AnyButton()) break;                                                                 // skip
+            if (SkipHeld()) break;                                                                            // held to skip
             yield return null;
         }
+        skipIn?.Dispose();
         Hold();
         Time.timeScale = oldScale; AudioListener.pause = false; Playing = false;
         DestroyImmediate(view.GetComponent<AudioListener>());
@@ -184,14 +185,36 @@ public class StudioIntro : MonoBehaviour
     }
 
 
-    static bool AnyButton()
+    // Hold Space, Cross / A on a controller, or A on the Quest's right controller to skip (a tap won't skip by accident)
+    const float SkipTime = .8f;
+    bool SkipHeld()
     {
-        var kb = UnityEngine.InputSystem.Keyboard.current; var ms = UnityEngine.InputSystem.Mouse.current;
-        if ((kb != null && kb.anyKey.wasPressedThisFrame) || (ms != null && ms.leftButton.wasPressedThisFrame)) return true;
-        foreach (var d in UnityEngine.InputSystem.InputSystem.devices)
-            if (d is UnityEngine.InputSystem.XR.XRController)
-                foreach (var c in d.allControls) if (c is UnityEngine.InputSystem.Controls.ButtonControl b && b.wasPressedThisFrame) return true;
-        return false;
+        if (skipIn == null)
+        {
+            skipIn = new UnityEngine.InputSystem.InputAction("Skip Intro", UnityEngine.InputSystem.InputActionType.Button);
+            UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<Keyboard>/space"); UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<Gamepad>/buttonSouth");
+            UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<XRController>{RightHand}/primaryButton"); UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<XRController>{RightHand}/{PrimaryButton}");
+            skipIn.Enable();
+        }
+        bool held = skipIn.IsPressed();
+        skipHold = held ? skipHold + Time.unscaledDeltaTime : Mathf.Max(0f, skipHold - Time.unscaledDeltaTime * 2f);
+        float f = Mathf.Clamp01(skipHold / SkipTime);
+        if (skipText)
+        {
+            skipText.text = SkipLabel();
+            skipText.alpha = Mathf.MoveTowards(skipText.alpha, held || f > 0f ? 1f : .55f, Time.unscaledDeltaTime * 3f);   // quiet until you press, then bright
+            skipBar.rectTransform.sizeDelta = new Vector2(220f * f, 4f); skipBar.color = new Color(1f, .85f, .45f, f > 0f ? .95f : 0f);
+        }
+        return f >= 1f;
+    }
+    static string SkipLabel()
+    {
+        if (UnityEngine.XR.XRSettings.isDeviceActive) return "Hold  A  to skip";
+        var pad = UnityEngine.InputSystem.Gamepad.current;
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        bool padRecent = pad != null && (kb == null || pad.lastUpdateTime >= kb.lastUpdateTime);
+        if (padRecent) return pad is UnityEngine.InputSystem.DualShock.DualShockGamepad ? "Hold  CROSS  to skip" : "Hold  A  to skip";
+        return "Hold  SPACE  to skip";
     }
 
     void Build()
@@ -226,6 +249,10 @@ public class StudioIntro : MonoBehaviour
         sub = Text(root, "GAMES", 30, accent, new Vector2(0, -225)); sub.fontStyle = FontStyles.Bold;
         tag = Text(root, "WE KEEP IT COOKIN'", 34, new Color(1f, 1f, 1f, .85f), new Vector2(0, -330)); tag.fontStyle = FontStyles.Italic; tag.characterSpacing = 12f; tag.maxVisibleCharacters = 0;
         tipL = Img(root, Glow(), Color.clear, new Vector2(0, -185), new Vector2(46, 46)); tipR = Img(root, Glow(), Color.clear, new Vector2(0, -185), new Vector2(46, 46));   // burning tips of the underline
+        skipText = Text(root, "", 26, new Color(1f, 1f, 1f, .9f), new Vector2(0, -410)); skipText.characterSpacing = 6f;   // "Hold Space to skip", low and quiet
+        var track = Img(root, null, new Color(1f, 1f, 1f, .12f), new Vector2(0, -440), new Vector2(220, 4));
+        skipBar = Img(track.rectTransform, null, Color.clear, Vector2.zero, new Vector2(0, 4));
+        skipBar.rectTransform.anchorMin = skipBar.rectTransform.anchorMax = skipBar.rectTransform.pivot = new Vector2(0f, .5f);   // grows left to right
         rootRt = root; rootScale = root.localScale;
         foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = Layer;
 

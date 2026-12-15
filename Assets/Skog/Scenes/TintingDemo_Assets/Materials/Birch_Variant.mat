@@ -21,8 +21,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Birch_Variant
-  m_Shader: {fileID: -6465566751694194690, guid: c93b58551407d604cadf2025195b9b1b,
-    type: 3}
+  m_Shader: {fileID: -6465566751694194690, guid: c93b58551407d604cadf2025195b9b1b, type: 3}
   m_Parent: {fileID: 2100000, guid: 6adc6ef109e83c44fbe98302cc8f836b, type: 2}
   m_ModifiedSerializedProperties: 2
   m_ValidKeywords:

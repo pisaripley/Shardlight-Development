@@ -37924,6 +37924,7 @@ MonoBehaviour:
   controllerGrip: {x: 90, y: 0, z: 0}
   pinchStart: 0.025
   pinchRelease: 0.04
+  throwBoost: 1.6
   itemModels: []
   maxArrows: 12
   maxBombs: 3

@@ -93,18 +93,14 @@ public class Damageable : MonoBehaviour
         if (health <= 0f) StartCoroutine(Break());
         else if (golem) StartCoroutine(Flinch());
     }
-    IEnumerator Flinch()   // golem plays its "Hit" animation (if the controller has one) and stops for a moment
+    IEnumerator Flinch()   // golem rocks back from the blow (procedural, no clip needed) and stops for a moment
     {
-        var anim = golem.GetComponentInChildren<Animator>();
-        bool has = false;
-        if (anim && anim.runtimeAnimatorController) foreach (var p in anim.parameters) has |= p.name == "Hit";
-        if (has) anim.SetTrigger("Hit");
-        else Debug.LogWarning($"[Damage] {name}: no 'Hit' trigger on its Animator ({(anim && anim.runtimeAnimatorController ? anim.runtimeAnimatorController.name : "no controller")}). Rebuild with Tools > Golem > Build Golem Controller.", this);
+        var react = GetComponent<GolemHitReaction>(); if (!react) react = gameObject.AddComponent<GolemHitReaction>();
+        var cam = Camera.main; react.Play(cam ? cam.transform.position : transform.position - transform.forward);
         var agent = GetComponent<UnityEngine.AI.NavMeshAgent>();
         if (!agent || !agent.enabled || agent.speed <= 0f) yield break;
         float speed = agent.speed; agent.speed = 0f; agent.velocity = Vector3.zero;
-        yield return new WaitForSeconds(.3f);   // stays put for as long as the Hit animation plays (max 6 s)
-        for (float t = 0f; t < 6f && anim && (anim.GetCurrentAnimatorStateInfo(0).IsName("Hit") || anim.GetNextAnimatorStateInfo(0).IsName("Hit")); t += Time.deltaTime) yield return null;
+        yield return new WaitForSeconds(GolemHitReaction.Duration * .8f);   // a beat to recover, then it comes for you
         if (agent && agent.speed == 0f) agent.speed = speed;
     }
     void Update()   // quick red flash when hit
@@ -204,5 +200,45 @@ public class ItemHit : MonoBehaviour
         WristInventory.Noise(c.GetContact(0).point, 10f);   // arrows thunking in, thrown things landing
         c.collider.SendMessageUpwards("OnItemHit", arrow ? "bow" : "melee", SendMessageOptions.DontRequireReceiver);
         if (arrow) GetComponent<Rigidbody>().isKinematic = true;
+    }
+}
+/// Traditional hit reaction for the golem, done in code on top of whatever it's animating: the upper body
+/// snaps back away from the blow, the head jerks, then it recovers. Works on any humanoid rig, costs nothing on Quest.
+public class GolemHitReaction : MonoBehaviour
+{
+    public const float Duration = .7f;
+    Animator anim; Transform spine, chest, neck, model;
+    float t = Duration; Vector3 axis; float side;
+    Quaternion modelBase;
+
+    public void Play(Vector3 from)
+    {
+        if (!anim) Find();
+        Vector3 dir = Vector3.ProjectOnPlane(transform.position - from, Vector3.up);   // the way the blow pushes
+        if (dir.sqrMagnitude < .001f) dir = -transform.forward;
+        dir.Normalize();
+        axis = Vector3.Cross(Vector3.up, dir);                                              // tip away from the hit
+        side = Vector3.Dot(dir, transform.right);                                           // a little twist if hit from the side
+        t = 0f;
+    }
+    void Find()
+    {
+        anim = GetComponentInChildren<Animator>();
+        if (anim && anim.isHuman) { spine = anim.GetBoneTransform(HumanBodyBones.Spine); chest = anim.GetBoneTransform(HumanBodyBones.Chest) ?? anim.GetBoneTransform(HumanBodyBones.UpperChest); neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head); }
+        if (!spine && !chest) { model = anim ? anim.transform : (transform.childCount > 0 ? transform.GetChild(0) : null); if (model) modelBase = model.localRotation; }
+    }
+    void LateUpdate()   // after the Animator, so the flinch layers on top of walking / idling
+    {
+        if (t >= Duration) return;
+        t += Time.deltaTime;
+        float k = t / Duration;
+        float w = k < .12f ? Mathf.SmoothStep(0f, 1f, k / .12f) : Mathf.Pow(1f - (k - .12f) / .88f, 2f) * (1f + .25f * Mathf.Sin((k - .12f) * 14f) * (1f - k));   // sharp snap, heavy settle
+        if (spine || chest)
+        {
+            if (spine) spine.rotation = Quaternion.AngleAxis(10f * w, axis) * Quaternion.AngleAxis(-8f * side * w, Vector3.up) * spine.rotation;
+            if (chest) chest.rotation = Quaternion.AngleAxis(12f * w, axis) * chest.rotation;
+            if (neck) neck.rotation = Quaternion.AngleAxis(14f * w, axis) * neck.rotation;
+        }
+        else if (model) model.localRotation = (t >= Duration ? modelBase : Quaternion.AngleAxis(8f * w, transform.InverseTransformDirection(axis)) * modelBase);
     }
 }

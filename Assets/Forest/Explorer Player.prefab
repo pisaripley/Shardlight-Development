@@ -19121,6 +19121,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 017c5e3933235514c9520e1dace2a4b2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  jumpHeight: 0.9
+  maxJumpHeight: 1.2
+  gravity: -15
+  maxCarrySpeed: 6
   m_ActionAssets:
   - {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
 --- !u!114 &8497984822705776428
@@ -19198,6 +19202,16 @@ MonoBehaviour:
   jumpHeight: 1
   maxJumpHeight: 1.2
   airControl: 0.3
+  sprintDrain: 0.2
+  staminaRegen: 0.25
+  jumpCost: 0.08
+  headBob: 1
+  sprintFov: 8
+  sprintVignette: 0.35
+  lookSmoothing: 0.5
+  motionBlur: 0.3
+  stickLookSpeed: 170
+  invertStickY: 0
 --- !u!1 &7403611547914330409
 GameObject:
   m_ObjectHideFlags: 0

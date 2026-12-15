@@ -8,8 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Fern_Variant
-  m_Shader: {fileID: -6465566751694194690, guid: c93b58551407d604cadf2025195b9b1b,
-    type: 3}
+  m_Shader: {fileID: -6465566751694194690, guid: c93b58551407d604cadf2025195b9b1b, type: 3}
   m_Parent: {fileID: 2100000, guid: 1af51f6f9f4fd6e42bbcbe2a0a5d4f22, type: 2}
   m_ModifiedSerializedProperties: 2
   m_ValidKeywords:

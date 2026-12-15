@@ -108,13 +108,21 @@ public class ShardlightHUD : MonoBehaviour
     public static void HitMarker(bool kill = false) { var h = Instance; if (h) { h.hitFlash = 1f; h.hitKill = kill; } }
     public Color spiritColor = new Color(.55f, .82f, 1f);
     Image hpFill, stFill, spFill; float hpShown = 1f, stShown = 1f, spShown = .5f, prayGlow; const float BarW = 220f;
+    // intro: the HUD's panels appear one after another, then the bars fill to their (saved) levels
+    class IntroPanel { public RectTransform rt; public CanvasGroup g; public Vector2 home, from; public float delay; }
+    readonly List<IntroPanel> intro = new List<IntroPanel>();
+    float introAt = -1f; bool introWaiting;
+    Image faithIcon; Sprite[] faithFrames;
+    const float IntroBars = .75f, BarFill = .85f, BarGap = .2f, IntroLength = IntroBars + 2f * BarGap + BarFill + .5f;
+    /// Replay the HUD intro (e.g. after respawning at a checkpoint).
+    public static void PlayIntro() { if (Instance && Instance.built) Instance.BeginIntro(); }
     float seek, fade, alpha, pop, yaw, range, golemScan, hintUntil;
     Vector3 seenFrom;                                   // eyes of the golem that spotted you (for the photo)
     RawImage photo; Image photoFrame;
     int lastWanted;
     Transform cam;
     RectTransform canvasRT, world, northRT; Image searchArea;
-    TextMeshProUGUI hint, objMain, objExtra, disc, shardCount;
+    TextMeshProUGUI hint, context, objMain, objExtra, disc, shardCount;
     GameObject alertRow;
     Image[] shardPips, alertPips;
     Image rim;
@@ -144,6 +152,10 @@ public class ShardlightHUD : MonoBehaviour
     }
     public static void SetObjectiveText(string id, string text) => AddObjective(id, text);
     public static void RemoveObjective(string id) { var h = Instance; if (h) { h.objectives.RemoveAll(o => o.id == id); h.RefreshObjectives(); } }
+    /// A quiet second line in the hint panel for what's around you right now (the food you're next to, what your buttons do).
+    /// Call it every frame while it applies; it disappears by itself when you stop. Never read aloud.
+    public static void SetContext(string text) { contextText = text; contextFrame = Time.frameCount; }
+    static string contextText; static int contextFrame = -10;
     public static void ShowHint(string text, float seconds = 5f) { var h = Instance; if (!h || !h.built) return; h.hint.text = h.Markup(text); h.hintUntil = Time.time + seconds; Narrator.Say(text); }
     public static void ShowMessage(string text, float seconds = 3f) => ShowHint(text, seconds);
     public static bool HasShard(string name) => shards.Contains(name);
@@ -235,19 +247,25 @@ public class ShardlightHUD : MonoBehaviour
         // top left: health (heart) + stamina (bolt) bars
         var vt = Rect("Vitals", canvasRT, new Vector2(0, 1), new Vector2(m, -m), new Vector2(BarW + 70f, 110f)); vt.localScale = Vector3.one * k;
         var vbg = Img(vt, rounded, panel); vbg.type = Image.Type.Sliced;
-        var flame = Sdf(64, p => Mathf.Min((p - new Vector2(0, -8)).magnitude - 14f, Poly(p, new[] { new Vector2(-12.5f, -2), new Vector2(2, 28), new Vector2(12.5f, -2) })), 0);   // spirit flame
-        hpFill = Bar(vt, heart, healthColor, 0); stFill = Bar(vt, bolt, staminaColor, 1); spFill = Bar(vt, flame, spiritColor, 2);
+        faithFrames = new Sprite[6];   // faith: a face with a halo, from a straight mouth to a full smile (the morale system will set how full it can get)
+        for (int i = 0; i < faithFrames.Length; i++) { float sm = i / (faithFrames.Length - 1f); faithFrames[i] = Sdf(64, q => FaithIcon(q, sm), 0); }
+        var faith = faithFrames[faithFrames.Length - 1];
+        hpFill = Bar(vt, heart, healthColor, 0); stFill = Bar(vt, bolt, staminaColor, 1); spFill = Bar(vt, faith, spiritColor, 2);
+        faithIcon = vt.GetChild(vt.childCount - 2).GetComponent<Image>();   // (the icon Bar() just made)
+        faithIcon.rectTransform.pivot = new Vector2(.5f, .5f); faithIcon.rectTransform.anchoredPosition += new Vector2(12f, -12f);   // spin about its centre
 
         // right under it: hint + shards + alert
-        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 138f * k), new Vector2(vr ? 560 : 470, 10));   // clear gap under the bars, wide enough that hints don't wrap into a column
-        var bg = Img(tl, rounded, panel); bg.type = Image.Type.Sliced;
-        var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(24, 24, 18, 18); v.spacing = 12; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
+        float tk = k * (PlayerPrefs.GetInt("bigText", 0) == 1 ? 1.25f : 1f);   // hint text size; "Large text" in Accessibility makes it bigger still
+        var tl = Rect("Hints", canvasRT, new Vector2(0, 1), new Vector2(m, -m - 138f * k), new Vector2((vr ? 640 : 600) * tk, 10));   // clear gap under the bars, wide enough that hints don't wrap into a column
+        var bg = Img(tl, rounded, new Color(panel.r, panel.g, panel.b, Mathf.Max(panel.a, .78f))); bg.type = Image.Type.Sliced;   // a touch darker so the words stand out over busy ground
+        var v = tl.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(28, 28, 22, 22); v.spacing = 14; v.childControlHeight = v.childControlWidth = true; v.childForceExpandHeight = false;
         tl.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        hint = Text(tl, "", 19 * k, textColor); hint.lineSpacing = 12;
-        shardCount = Text(tl, "", 15 * k, gold);
-        shardPips = Pips(shardCount.transform, shardNames.Length, 90f * k);
-        var a = Text(tl, "ALERT", 15 * k, detected); alertRow = a.gameObject;
-        alertPips = Pips(a.transform, WantedSystem.MaxLevel, 84f * k);
+        hint = Text(tl, "", 27 * tk, textColor, FontStyles.Bold); hint.lineSpacing = 10; Bold(hint);
+        context = Text(tl, "", 26 * tk, textColor, FontStyles.Bold); context.lineSpacing = 6; Bold(context);   // what's around you (see SetContext)
+        shardCount = Text(tl, "", 20 * tk, gold, FontStyles.Bold);
+        shardPips = Pips(shardCount.transform, shardNames.Length, 120f * tk, tk);
+        var a = Text(tl, "ALERT", 20 * tk, detected, FontStyles.Bold); alertRow = a.gameObject;
+        alertPips = Pips(a.transform, WantedSystem.MaxLevel, 120f * tk, tk);
 
         // bottom: objectives
         var ob = Rect("Objectives", canvasRT, new Vector2(.5f, 0), new Vector2(0, m), new Vector2(vr ? 820 : 980, 150));
@@ -309,6 +327,7 @@ public class ShardlightHUD : MonoBehaviour
                 if (c.anchorMin == c.anchorMax)
                     c.localRotation = Quaternion.Euler((c.anchorMin.y - .5f) * -24f, (c.anchorMin.x - .5f) * 44f, 0f);
         built = true;
+        PrepareIntro();
         if (showSnapshot) PlayerSnapshot.Get();            // start tracking your movement now, so the photo catches you mid-action
         RefreshShards(); RefreshObjectives(); ShowHint(startHint + (vr ? "\nControls: open the menu (left menu button) > {Controls}." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
     }
@@ -322,11 +341,15 @@ public class ShardlightHUD : MonoBehaviour
         if ((golemScan -= Time.deltaTime) <= 0f) { golemScan = 1f; golems = FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None); pickups = FindObjectsByType<ShardPickup>(FindObjectsSortMode.None); }
         Watch();
         hint.gameObject.SetActive(Time.time < hintUntil);
+        bool ctx = contextFrame >= Time.frameCount - 1 && !string.IsNullOrEmpty(contextText) && !ShardlightMenus.IsOpen;
+        if (context.gameObject.activeSelf != ctx) context.gameObject.SetActive(ctx);
+        if (ctx) { var m = Markup(contextText); if (context.text != m) context.text = m; }
         int w = WantedSystem.Level;
         alertRow.SetActive(w > 0);
         for (int i = 0; i < alertPips.Length; i++) alertPips[i].color = i < w ? detected : new Color(1, 1, 1, .15f);
         Discovered();
         Alerts();
+        Intro();
         Vitals();
         hurt = Mathf.MoveTowards(hurt, 0f, Time.deltaTime * 1.8f);
         prayGlow = Mathf.MoveTowards(prayGlow, Praying ? 1f : 0f, Time.unscaledDeltaTime * 1.2f);
@@ -481,12 +504,78 @@ public class ShardlightHUD : MonoBehaviour
     void Vitals()
     {
         float dt = Time.deltaTime, low = .5f + .5f * Mathf.Sin(Time.time * 7f);
+        if (introAt >= 0f || introWaiting)   // intro: each bar fills from empty to its level in turn, with one soft glint as it lands
+        {
+            float t = introWaiting ? -1f : Time.unscaledTime - introAt;
+            hpShown = Health * Fill(t, 0); stShown = Stamina * Fill(t, 1); spShown = Spirit * Fill(t, 2);
+            SetBar(hpFill, hpShown, Color.Lerp(healthColor, Color.white, Glint(t, 0)));
+            SetBar(stFill, stShown, Color.Lerp(staminaColor, Color.white, Glint(t, 1)));
+            SetBar(spFill, spShown, Color.Lerp(spiritColor, Color.white, Glint(t, 2)));
+            return;
+        }
         hpShown = Mathf.MoveTowards(hpShown, Health, dt * 1.5f); stShown = Mathf.MoveTowards(stShown, Stamina, dt * 3f);
         SetBar(hpFill, hpShown, Health < .25f ? Color.Lerp(healthColor, Color.white, low * .5f) : healthColor);   // pulses when low
         SetBar(stFill, stShown, Exhausted ? Color.Lerp(staminaColor, Color.grey, .6f) : staminaColor);
         spShown = Mathf.MoveTowards(spShown, Spirit, dt * 1.5f);
         SetBar(spFill, spShown, Praying ? Color.Lerp(spiritColor, Color.white, low * .4f) : spiritColor);   // shimmers while you pray
     }
+
+    // ---------------------------------------------------------------- HUD intro
+    void PrepareIntro()
+    {
+        intro.Clear();
+        AddIntro("Visor Frame", Vector2.zero, 0f);
+        AddIntro("Vitals", new Vector2(-70f, 0f), .15f);
+        AddIntro("Hints", new Vector2(-70f, 0f), .3f);
+        AddIntro("Radar", new Vector2(-50f, -40f), .45f);
+        AddIntro("Objectives", new Vector2(0f, -50f), .6f);
+        BeginIntro();
+    }
+    void AddIntro(string name, Vector2 from, float delay)
+    {
+        var rt = canvasRT.Find(name) as RectTransform; if (!rt) return;
+        var g = rt.GetComponent<CanvasGroup>(); if (!g) g = rt.gameObject.AddComponent<CanvasGroup>();
+        intro.Add(new IntroPanel { rt = rt, g = g, home = rt.anchoredPosition, from = from, delay = delay });
+    }
+    void BeginIntro()
+    {
+        foreach (var p in intro) { p.g.alpha = 0f; p.rt.anchoredPosition = p.home + p.from; }
+        introWaiting = true; introAt = -1f;   // starts once the safety screen is closed
+    }
+    void Intro()
+    {
+        if (introWaiting)
+        {
+            if (safety) return;
+            introWaiting = false; introAt = Time.unscaledTime + .25f;
+        }
+        if (introAt < 0f) return;
+        float t = Time.unscaledTime - introAt;
+        foreach (var p in intro)
+        {
+            if (!p.rt) continue;
+            float e = Mathf.Clamp01((t - p.delay) / .5f); e = 1f - (1f - e) * (1f - e) * (1f - e);   // ease out
+            p.g.alpha = e;
+            p.rt.anchoredPosition = Vector2.LerpUnclamped(p.home + p.from, p.home, e);
+        }
+        FaithIntro(t);
+        if (t > IntroLength + .6f) { foreach (var p in intro) if (p.rt) { p.g.alpha = 1f; p.rt.anchoredPosition = p.home; } FaithIntro(99f); introAt = -1f; }
+    }
+    void FaithIntro(float t)   // spins in with the panel, waits with a straight face, then a happy shake into the smile once its bar is full
+    {
+        if (!faithIcon) return;
+        var r = faithIcon.rectTransform;
+        float spin = Mathf.Clamp01((t - .15f) / .75f), e = 1f - Mathf.Pow(1f - spin, 3f);
+        float pop = spin < 1f ? e * (1f + .25f * Mathf.Sin(spin * Mathf.PI)) : 1f;            // a little overshoot as it lands
+        float ts = IntroBars + 2f * BarGap + BarFill;                                         // the moment the faith bar is full
+        float shake = Mathf.Clamp01((t - ts) / .55f), wob = shake > 0f && shake < 1f ? Mathf.Sin(shake * Mathf.PI * 6f) * 12f * (1f - shake) : 0f;
+        float smile = Mathf.Clamp01((t - ts - .2f) / .35f);
+        r.localEulerAngles = new Vector3(0f, 0f, (1f - e) * 540f + wob);
+        r.localScale = Vector3.one * pop * (1f + .12f * Mathf.Sin(smile * Mathf.PI));         // a small happy bounce as it smiles
+        faithIcon.sprite = faithFrames[Mathf.RoundToInt(smile * (faithFrames.Length - 1))];
+    }
+    static float Fill(float t, int bar) { float x = Mathf.Clamp01((t - IntroBars - bar * BarGap) / BarFill); return x * x * (3f - 2f * x); }
+    static float Glint(float t, int bar) { float x = (t - IntroBars - bar * BarGap - BarFill) / .45f; return x < 0f || x > 1f ? 0f : .35f * Mathf.Sin(x * Mathf.PI); }   // gentle, once
     static void SetBar(Image f, float v, Color c) { f.enabled = v > .02f; f.rectTransform.sizeDelta = new Vector2(BarW * v, 12f); f.color = c; }
 
     Image Bar(RectTransform p, Sprite icon, Color c, int row)
@@ -508,14 +597,15 @@ public class ShardlightHUD : MonoBehaviour
         var bg = Img(p, rounded, new Color(panel.r, panel.g, panel.b, .96f)); bg.type = Image.Type.Sliced;
         Img(Rect("Line", p, new Vector2(.5f, 1f), new Vector2(0f, -6f), new Vector2(900f, 3f)), null, gold);
         var title = Text(p, "BEFORE YOU BEGIN", 40, gold, FontStyles.Bold); title.alignment = TextAlignmentOptions.Top; title.characterSpacing = 10; Fill(title.rectTransform, 30, 56);
-        var body = Text(p, Markup("Shardlight is played on your feet. You'll {swing}, {reach}, {throw} and {climb} with your arms, so check your surroundings first.\n\n" +
+        var body = Text(p, Markup("Shard is played on your feet. You'll {swing}, {reach}, {throw} and {climb} with your arms, so check your surroundings first.\n\n" +
             "-  Clear at least {2 m x 2 m} (6.5 x 6.5 ft): an arm's length plus a step in every direction.\n" +
             "-  Move furniture, pets and people out of the way.\n" +
             "-  Keep your {boundary} on and stop if you get close to it."), 21, textColor);
         body.alignment = TextAlignmentOptions.TopLeft;
         var br = body.rectTransform; br.anchorMin = Vector2.zero; br.anchorMax = Vector2.one; br.offsetMin = new Vector2(60f, 350f); br.offsetMax = new Vector2(-60f, -100f);
         var how = Text(p, Markup(vr ? "Ready? Give the battle cry: raise one {fist} high above your head and clench the other {fist} down at your side.\n<size=75%><alpha=#BB>Controllers: squeeze both {grips} while you do it, or hold {A} to continue.</size>"
-                                    : "Ready? Press {Enter} to begin."), 22, textColor, FontStyles.Bold);
+                                    : (UnityEngine.InputSystem.Gamepad.current != null ? "Ready? Press " + (ShardlightKeys.PlayStation ? "{Cross}" : "{A}") + " to begin.  <size=75%><alpha=#BB>(Keyboard: {Enter})</size>"
+                                                                                       : "Ready? Press {Enter} to begin.")), 22, textColor, FontStyles.Bold);
         how.alignment = TextAlignmentOptions.Center;
         var hr = how.rectTransform; hr.anchorMin = Vector2.zero; hr.anchorMax = new Vector2(1f, 0f); hr.offsetMin = new Vector2(60f, 256f); hr.offsetMax = new Vector2(-60f, 346f);
         // bottom middle: the warrior, with a glow behind him that answers your raised arm
@@ -548,7 +638,8 @@ public class ShardlightHUD : MonoBehaviour
         if (!vr)   // desktop: Enter makes the warrior glow up, then shine
         {
             var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) entered = true;
+            var pad = UnityEngine.InputSystem.Gamepad.current;
+            if ((kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) || (pad != null && (pad.buttonSouth.wasPressedThisFrame || pad.startButton.wasPressedThisFrame))) entered = true;   // Enter, or Cross / Options
             progress = entered ? (enterTime += dt) / .6f : 0f;
         }
         else
@@ -599,6 +690,29 @@ public class ShardlightHUD : MonoBehaviour
         return Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(.5f, .5f));
     }
 
+    static float FaithIcon(Vector2 p, float smile)   // round face, open eyes, closed mouth (no teeth) from straight (0) to smiling (1), halo above
+    {
+        Vector2 c = new Vector2(0f, -7f);
+        float face = (p - c).magnitude - 18.5f;
+        float ey = -2.5f + smile * 3.2f, ex = 6.5f - smile * .6f;                             // as it smiles the eyes lift and glance up toward the halo
+        float eyes = Mathf.Min(Ellipse(p - new Vector2(-ex, ey), 2.6f, 2.9f + smile * .5f), Ellipse(p - new Vector2(ex, ey), 2.6f, 2.9f + smile * .5f));
+        float mouth = 99f; const float w = 7.4f, depth = 5.2f, top = -11.2f; Vector2 prev = Vector2.zero;   // mouth: a curve that dips by 'smile'
+        for (int i = 0; i <= 12; i++)
+        {
+            float x = -w + 2f * w * i / 12f, u = x / w;
+            var pt = new Vector2(x, top - smile * depth * (1f - u * u) + (1f - smile) * -1.5f);
+            if (i > 0) mouth = Mathf.Min(mouth, Seg(p, prev, pt));
+            prev = pt;
+        }
+        mouth -= 1.9f;
+        float head = Mathf.Max(face, -Mathf.Min(eyes, mouth));                                // eyes and mouth cut out of the face
+        Vector2 h = new Vector2(p.x, p.y - 23.5f); float rx = 14.5f, ry = 4.2f;              // halo: an ellipse ring
+        var q = new Vector2(h.x, h.y * rx / ry); float lq = Mathf.Max(q.magnitude, .001f);
+        float grad = new Vector2(q.x / lq, q.y / lq * rx / ry).magnitude;
+        float halo = Mathf.Abs((lq - rx) / grad) - 2f;
+        return Mathf.Min(head, halo);
+    }
+    static float Ellipse(Vector2 p, float rx, float ry) { var q = new Vector2(p.x / rx, p.y / ry); return (q.magnitude - 1f) * Mathf.Min(rx, ry); }
     static float Seg(Vector2 p, Vector2 a, Vector2 b) { Vector2 e = b - a, w = p - a; return (w - e * Mathf.Clamp01(Vector2.Dot(w, e) / e.sqrMagnitude)).magnitude; }
     // signed distance to a polygon (for the lightning bolt icon)
     static float Poly(Vector2 p, Vector2[] v)
@@ -951,10 +1065,15 @@ public class ShardlightHUD : MonoBehaviour
         if (overlay) mat.SetFloat("unity_GUIZTestMode", 8f);   // VR: draw over walls
         return t;
     }
-    Image[] Pips(Transform parent, int count, float x)
+    static void Bold(TextMeshProUGUI t)   // crisp dark edge around each letter: readable at a glance over grass, snow or sky
+    {
+        t.outlineWidth = .18f; t.outlineColor = new Color32(0, 0, 0, 220);
+        t.characterSpacing = 2f;
+    }
+    Image[] Pips(Transform parent, int count, float x, float size = 1f)
     {
         var a = new Image[count];
-        for (int i = 0; i < count; i++) { var r = Rect("Pip", parent, new Vector2(0, .5f), new Vector2(x + i * 22f, 0), Vector2.one * 11f); r.pivot = new Vector2(.5f, .5f); r.localRotation = Quaternion.Euler(0, 0, 45); a[i] = Img(r, null, Color.white); }
+        for (int i = 0; i < count; i++) { var r = Rect("Pip", parent, new Vector2(0, .5f), new Vector2(x + i * 26f * size, 0), Vector2.one * 14f * size); r.pivot = new Vector2(.5f, .5f); r.localRotation = Quaternion.Euler(0, 0, 45); a[i] = Img(r, null, Color.white); }
         return a;
     }
     RadarCone Cone(Transform parent, float half, float radius)

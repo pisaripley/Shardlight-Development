@@ -79,7 +79,18 @@ public class GolemGuardAI : MonoBehaviour
         if (player) lastPos = PlayerPos;
     }
 
-    void Start() => Enter(State.Patrol);
+    void Start()
+    {
+        // say plainly why it might stand still, instead of failing silently
+        if (!agent.isOnNavMesh)
+        {
+            if (NavMesh.SamplePosition(transform.position, out NavMeshHit near, 5f, NavMesh.AllAreas)) agent.Warp(near.position);   // placed a little off the mesh: snap on
+            else Debug.LogWarning("[Golem] " + name + " isn't on a NavMesh, so it can't patrol or chase. This scene needs a bake: add a NavMesh Surface (GameObject > AI > NavMesh Surface) and press Bake.", this);
+        }
+        if (!player) Debug.LogWarning("[Golem] " + name + " can't find the player. Tag the player rig 'Player', or drag it into the Player slot.", this);
+        if (guardPoints.Length == 0 || System.Array.TrueForAll(guardPoints, g => !g)) Debug.LogWarning("[Golem] " + name + " has no Guard Points, so it will stand and look around until it notices you. Add empty objects to Guard Points to give it a patrol route.", this);
+        Enter(State.Patrol);
+    }
 
     void Update()
     {
@@ -175,6 +186,7 @@ public class GolemGuardAI : MonoBehaviour
         onPlayerCaught.Invoke(); Learn(); Lock(true); Trigger("Grab");
         for (float t = 0; t < grabAnimTime; t += Time.deltaTime) { Face(PlayerPos); yield return null; }
         yield return Fade(1f);
+        ShardlightFail.Captured();   // CAPTURED banner over the black, then you carry on outside
         if (shooSpot && NavMesh.SamplePosition(shooSpot.position, out NavMeshHit h, 3f, NavMesh.AllAreas)) agent.Warp(h.position);
         if (ejectPoint) MovePlayer(ejectPoint);
         Face(PlayerPos, 9999f);
@@ -245,7 +257,7 @@ public class GolemGuardAI : MonoBehaviour
         if (!fader && Camera.main)   // black screen in front of the camera (works in the headset)
         {
             var go = new GameObject("GolemFade", typeof(Canvas), typeof(CanvasGroup));
-            var c = go.GetComponent<Canvas>(); c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = Camera.main; c.planeDistance = Camera.main.nearClipPlane + .02f; c.sortingOrder = 32767;
+            var c = go.GetComponent<Canvas>(); c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = Camera.main; c.planeDistance = Camera.main.nearClipPlane + .02f; c.sortingOrder = 32000;
             fader = go.GetComponent<CanvasGroup>(); fader.alpha = 0f; fader.blocksRaycasts = false;
             var img = new GameObject("Black", typeof(RectTransform), typeof(Image)); img.transform.SetParent(go.transform, false);
             var rt = (RectTransform)img.transform; rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;

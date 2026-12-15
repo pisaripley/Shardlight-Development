@@ -44,9 +44,9 @@ public class ShardlightMenus : MonoBehaviour
     bool vr;
     Canvas canvas;
     RectTransform root, page;
-    TextMeshProUGUI prompt, dlgName, dlgText;
+    TextMeshProUGUI prompt, dlgName, dlgText, footer;   // footer: button prompts, bottom right of menus
     RectTransform dlgChoices;
-    InputAction pauseIn, invIn, interactIn;
+    InputAction pauseIn, invIn, interactIn, backIn;
     Behaviour desktopPlayer;
     WristInventory wristInventory;
     ShardlightAudio soundscape;   // Echo Trial (audio-only), from the team's update
@@ -83,6 +83,7 @@ public class ShardlightMenus : MonoBehaviour
         vr = Project.Forest.PlayerRuntimeMode.VRActive;
         pauseIn = Action("<Keyboard>/escape", "<Keyboard>/p", "<Gamepad>/start", "<XRController>{LeftHand}/menuButton");
         invIn = Action("<Gamepad>/select");
+        backIn = Action("<Gamepad>/buttonEast");   // Circle / B: back out of menus (still Pray during play)
         interactIn = Action("<Gamepad>/buttonWest", "<XRController>{RightHand}/triggerButton");
         foreach (var b in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (b.GetType().Name == "DesktopForestPlayer") desktopPlayer = b;
@@ -116,9 +117,9 @@ public class ShardlightMenus : MonoBehaviour
             canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 600;
             var s = go.AddComponent<CanvasScaler>(); s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; s.referenceResolution = new Vector2(1920, 1080); s.matchWidthOrHeight = .5f;
             go.AddComponent<GraphicRaycaster>();
-            prompt = Label(root, "", 22, textColor, TextAlignmentOptions.Center);   // "[E] Talk to Tomas" under the crosshair
-            Place(prompt.rectTransform, new Vector2(0, -70), new Vector2(700, 40));
-            prompt.outlineWidth = .2f;
+            prompt = Label(root, "", 28, textColor, TextAlignmentOptions.Center, FontStyles.Bold);   // "[E] Talk to Tomas" under the crosshair
+            Place(prompt.rectTransform, new Vector2(0, -78), new Vector2(900, 50));
+            prompt.outlineWidth = .22f; prompt.outlineColor = new Color32(0, 0, 0, 230);
         }
         if (!isMainMenu)
         {
@@ -136,6 +137,20 @@ public class ShardlightMenus : MonoBehaviour
         Show(isMainMenu ? Screen.Main : Screen.None);
     }
 
+    string FooterText()
+    {
+        string g = "<color=#" + ColorUtility.ToHtmlStringRGB(gold) + ">", e = "</color>", gap = "      ";
+        bool atTop = screen == Screen.Main;                                  // nothing to go back to on the title screen
+        string backWord = screen == Screen.Pause ? "Resume" : "Back";
+        if (vr) return g + "Trigger" + e + "  Select" + (atTop ? "" : gap + g + "Menu" + e + "  " + backWord);
+        if (ShardlightKeys.UsingGamepad)
+        {
+            bool ps = ShardlightKeys.PlayStation;
+            return g + "D-pad" + e + "  Move" + gap + g + (ps ? "Cross" : "A") + e + "  Select" + (atTop ? "" : gap + g + (ps ? "Circle" : "B") + e + "  " + backWord);
+        }
+        return g + "Click / Enter" + e + "  Select" + (atTop ? "" : gap + g + "Esc" + e + "  " + backWord);
+    }
+
     static InputAction Action(params string[] bindings)
     {
         var a = new InputAction(type: InputActionType.Button);
@@ -148,15 +163,18 @@ public class ShardlightMenus : MonoBehaviour
     void Update()
     {
         AnimateTheme();
-        if (ShardlightCredits.Playing) return;   // the credits handle their own input (hold Esc / B to skip)
+        if (ShardlightCredits.Playing || ShardlightFail.Showing) return;   // the credits handle their own input (hold Esc / B to skip)
         if (soundscape && soundscape.InTrial)   // Echo Trial running: it handles its own input
         {
             if (soundscape.Tick(pauseIn.WasPressedThisFrame(), interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
             return;
         }
+        if (footer) footer.text = FooterText();   // follows whichever device you last touched
         if (waiting != null) { CaptureKey(); return; }
         if (vr && screen != Screen.None) VrMenu();
-        if (pauseIn.WasPressedThisFrame())
+        bool satchelOpen = !vr && wristInventory && wristInventory.IsOpen;
+        bool padBack = backIn.WasPressedThisFrame() && (satchelOpen || (screen != Screen.None && screen != Screen.Main && screen != Screen.Dialogue && screen != Screen.Loading));
+        if (pauseIn.WasPressedThisFrame() || padBack)
         {
             if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
             if (screen == Screen.None) Show(Screen.Pause);
@@ -263,10 +281,19 @@ public class ShardlightMenus : MonoBehaviour
         else if (s == Screen.Pause) SideBackdrop();                            // dark on the left, the paused world visible on the right
         else if (s != Screen.Dialogue && s != Screen.Loading) Backdrop(vr ? .9f : .8f, false, false);
 
+        footer = null;
+        if (s != Screen.Dialogue && s != Screen.Loading && s != Screen.EchoBriefing)
+        {   // bottom right: what the buttons do here (switches between keyboard / PlayStation / Xbox / Quest as you use them)
+            footer = Label(page, FooterText(), 25, textColor, TextAlignmentOptions.BottomRight, FontStyles.Bold);
+            var fr = footer.rectTransform; fr.anchorMin = fr.anchorMax = fr.pivot = new Vector2(1f, 0f);
+            fr.anchoredPosition = new Vector2(-56f, 44f); fr.sizeDelta = new Vector2(900f, 60f);
+            footer.outlineWidth = .2f; footer.outlineColor = new Color32(0, 0, 0, 220); footer.characterSpacing = 2f;
+        }
+
         switch (s)
         {
             case Screen.Main:
-                Title(page, "SHARDLIGHT", "Bring back the light of Veyra", new Vector2(0, 125), 64);
+                Title(page, "SHARD", "Bring back the light of Veyra", new Vector2(0, 125), 64);
                 var m = List(page, new Vector2(0, 10), 520, true);
                 if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the saved chapter / checkpoint
                 Button(m, Story.HasSave ? "New Game" : "Begin", Story.NewGame);   // fresh game from the first chapter
@@ -339,12 +366,22 @@ public class ShardlightMenus : MonoBehaviour
                         "Items", "Reach to a holster on your body, pinch or make a fist", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
                         "Pray", "Press your palms together at your chest", "Start", "Raise one fist up, the other down"), 19, textColor, TextAlignmentOptions.TopLeft);
                 }
+                else if (ShardlightKeys.UsingGamepad)   // playing on a controller: show its buttons
+                {
+                    bool ps = ShardlightKeys.PlayStation;
+                    Label(ct, Keys(null,
+                        "Move", "Left stick", "Look", "Right stick", "Sprint", (ps ? "L3" : "LS") + " (press to toggle, uses stamina)", "Jump", ps ? "Cross" : "A",
+                        "Items", ps ? "L1 / R1 (Create keeps the bar up)" : "LB / RB (View keeps the bar up)", "Put away", ps ? "Triangle" : "Y",
+                        "Use", (ps ? "R2" : "RT") + ": swing, shoot, throw, drink", "Aim", (ps ? "L2" : "LT") + " (bow and bombs)",
+                        "Pray", (ps ? "Hold Circle" : "Hold B"), "Interact", ps ? "Square" : "X", "Pause", ps ? "Options" : "Menu", "Menus", "D-pad or stick, " + (ps ? "Cross to choose, Circle back" : "A to choose, B back"),
+                        "Controls", ps ? "Touchpad" : "-"), 21, textColor, TextAlignmentOptions.TopLeft);
+                }
                 else
                     Label(ct, Keys(null,
                         "Move", "W A S D", "Look", "Mouse", "Sprint", ShardlightKeys.Name("Sprint") + " (uses stamina)", "Jump", ShardlightKeys.Name("Jump"),
                         "Climb", "Walk into a wall and hold W; " + ShardlightKeys.Name("Jump") + " leaps, S climbs down",
                         "Items", "1-6 or mouse wheel (" + ShardlightKeys.Name("Inventory") + " keeps the bar up)", "Put away", ShardlightKeys.Name("Hold item") + " or the same number", "Use", "Left click: swing, shoot, throw, drink", "Aim", "Right click (bow and bombs)",
-                        "Pray", ShardlightKeys.Name("Pray") + " (move to stand)", "Interact", ShardlightKeys.Name("Interact"), "Pause", "Esc or P", "Controls", ShardlightKeys.Name("Controls")), 21, textColor, TextAlignmentOptions.TopLeft);
+                        "Pray", ShardlightKeys.Name("Pray") + " (move to stand)", "Interact", ShardlightKeys.Name("Interact"), "Pause", "Esc or P" + (UnityEngine.InputSystem.Gamepad.current != null ? (ShardlightKeys.PlayStation ? " (Options on the controller)" : " (Menu on the controller)") : ""), "Controls", ShardlightKeys.Name("Controls")), 21, textColor, TextAlignmentOptions.TopLeft);
                 Button(ct, "Customize controls", () => Show(Screen.Keys));
                 Button(ct, "Back", () => Show(back));
                 break;
@@ -379,7 +416,7 @@ public class ShardlightMenus : MonoBehaviour
                 var ac = Panel(Vector2.zero, new Vector2(620, 560), "ACCESSIBILITY", "Saved automatically");
                 Toggle(ac, "Narration", "On", "Off", "narrate", 0);
                 Slider(ac, "Narration speed", .6f, 1.6f, PlayerPrefs.GetFloat("narrateRate", 1f), v => PlayerPrefs.SetFloat("narrateRate", v));
-                Toggle(ac, "Large menu text", "On", "Off", "bigText", 0);
+                Toggle(ac, "Large text (menus + HUD)", "On", "Off", "bigText", 0);
                 Button(ac, "Back", () => Show(Screen.Settings));
                 break;
             case Screen.Loading:   // full-bleed art, crossfading every artSeconds; a breathing shard says "still loading" (no bar)
