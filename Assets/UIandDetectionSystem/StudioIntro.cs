@@ -22,8 +22,6 @@ public class StudioIntro : MonoBehaviour
     RectTransform[] bubbles = new RectTransform[28], smoke = new RectTransform[6];   // embers and smoke
     Vector2[] ePos = new Vector2[28], eVel = new Vector2[28]; float[] eLife = new float[28], eMax = new float[28], eSize = new float[28]; bool burst;
     static readonly Color Molten = new Color(1f, .52f, .18f), Ember = new Color(1f, .85f, .45f), DeepRed = new Color(.62f, .1f, .04f);
-    // GTA-style opening: sunset sky + comic panels of the kitchen slamming in during the build-up, then the logo
-    CanvasGroup collage; Image sky, flash, gamesBox; RectTransform[] panels, art; Vector2[] panelHome, panelFrom; float[] panelAt;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetFlag() { shown = false; Playing = false; }   // works even with "Enter Play Mode Options" (no domain reload)
@@ -60,18 +58,13 @@ public class StudioIntro : MonoBehaviour
         try { Resources.LoadAll(""); Shader.WarmupAllShaders(); }   // preload shared art and compile shaders while the logo shows
         catch (System.Exception e) { Debug.LogWarning("Studio Intro preload: " + e.Message); }
 
-        // black screen + kitchen sounds, build-up, microwave beeps, BOOM, then the logo. Picture follows the sound's clock.
-        sfx.Play(); if (voices.clip) voices.Play(); all.alpha = 1f;
-        for (float t = 0f; t < length; t = sfx.isPlaying ? Mathf.Max(t, sfx.time) : t + Time.unscaledDeltaTime)
+        // just the logo: fade in, hold, fade out. No sound.
+        const float show = 3.2f; all.alpha = 0f;
+        for (float t = 0f; t < show; t += Time.unscaledDeltaTime)
         {
-            float b = t - Boom;
-            if (b < 0f) { Collage(t, Time.unscaledDeltaTime); if (SkipHeld()) break; yield return null; continue; }   // the build-up: art panels slam in
-            Collage(t, Time.unscaledDeltaTime);
-
-            all.alpha = Mathf.Clamp01((length - t) / .8f);                                                    // gentle fade at the very end
-            Reveal(b, Time.unscaledDeltaTime);
-            if (gamesBox) gamesBox.color = new Color(1f, .27f, .5f, sub.alpha);   // "GAMES" sits in a hot-pink tag, GTA style
-            if (SkipHeld()) break;                                                                            // held to skip
+            all.alpha = Mathf.Clamp01(t / .6f) * Mathf.Clamp01((show - t) / .6f);
+            Reveal(8f, Time.unscaledDeltaTime);                                                               // the finished, settled logo
+            if (SkipHeld()) break;
             yield return null;
         }
         skipIn?.Dispose();
@@ -257,12 +250,11 @@ public class StudioIntro : MonoBehaviour
         var track = Img(root, null, new Color(1f, 1f, 1f, .12f), new Vector2(0, -440), new Vector2(220, 4));
         skipBar = Img(track.rectTransform, null, Color.clear, Vector2.zero, new Vector2(0, 4));
         skipBar.rectTransform.anchorMin = skipBar.rectTransform.anchorMax = skipBar.rectTransform.pivot = new Vector2(0f, .5f);   // grows left to right
-        BuildCollage(root);
         rootRt = root; rootScale = root.localScale;
         foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = Layer;
 
-        sfx = gameObject.AddComponent<AudioSource>(); sfx.clip = Kitchen(); sfx.volume = .8f; sfx.ignoreListenerPause = true;
-        voices = gameObject.AddComponent<AudioSource>(); voices.clip = Resources.Load<AudioClip>("IntroKitchenVoices"); voices.volume = .9f; voices.ignoreListenerPause = true;   // cooks yelling orders (Assets/Resources/IntroKitchenVoices.ogg)
+        sfx = gameObject.AddComponent<AudioSource>(); sfx.volume = .8f; sfx.ignoreListenerPause = true;
+        voices = gameObject.AddComponent<AudioSource>(); voices.volume = .9f; voices.ignoreListenerPause = true;   // cooks yelling orders (Assets/Resources/IntroKitchenVoices.ogg)
     }
 
     static Image Img(Transform parent, Sprite s, Color c, Vector2 pos, Vector2 size)
@@ -277,90 +269,6 @@ public class StudioIntro : MonoBehaviour
         t.rectTransform.anchoredPosition = pos; t.rectTransform.sizeDelta = new Vector2(1400, 120);
         t.text = s; t.fontSize = size; t.color = c; t.alignment = TextAlignmentOptions.Center; t.alpha = 0f; return t;
     }
-
-    // ---- GTA-style collage (all drawn in code)
-    static readonly string[] Tags = { "PREP", "SEAR", "SIMMER", "CHOP", "SERVE" };
-    static readonly Color[] Tops = { new Color(1f, .35f, .55f), new Color(1f, .55f, .15f), new Color(.45f, .3f, 1f), new Color(.15f, .75f, .9f), new Color(1f, .8f, .25f) };
-    static readonly Color[] Bottoms = { new Color(.35f, .05f, .3f), new Color(.6f, .1f, .05f), new Color(.1f, .05f, .3f), new Color(.05f, .2f, .35f), new Color(.55f, .2f, .05f) };
-
-    void BuildCollage(RectTransform root)
-    {
-        var cg = new GameObject("Collage", typeof(RectTransform), typeof(CanvasGroup)); cg.transform.SetParent(root, false); cg.transform.SetAsFirstSibling();
-        var crt = (RectTransform)cg.transform; crt.sizeDelta = root.sizeDelta; collage = cg.GetComponent<CanvasGroup>(); collage.alpha = 1f;
-        sky = Img(crt, Gradient(new Color(.95f, .3f, .45f), new Color(.12f, .04f, .22f)), Color.clear, Vector2.zero, new Vector2(1700, 1000));   // sunset
-        // panel layout: like cover art, a few big frames overlapping at slight angles
-        Vector2[] pos = { new Vector2(-470, 170), new Vector2(330, 210), new Vector2(-180, -170), new Vector2(520, -190), new Vector2(60, 40) };
-        Vector2[] size = { new Vector2(560, 380), new Vector2(620, 340), new Vector2(520, 360), new Vector2(460, 380), new Vector2(430, 300) };
-        float[] tilt = { 4f, -3f, -5f, 3f, -2f };
-        System.Func<Sprite>[] shapes = { Hat, Knife, Pan, Pot, Cleaver };
-        int n = pos.Length; panels = new RectTransform[n]; art = new RectTransform[n]; panelHome = pos; panelFrom = new Vector2[n]; panelAt = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            var frame = Img(crt, null, Color.white, pos[i], size[i] + new Vector2(16, 16));                       // thick white border
-            frame.rectTransform.localRotation = Quaternion.Euler(0, 0, tilt[i]); frame.gameObject.AddComponent<RectMask2D>();
-            var inner = Img(frame.rectTransform, Gradient(Tops[i], Bottoms[i]), Color.white, Vector2.zero, size[i]);
-            inner.gameObject.AddComponent<RectMask2D>();
-            var a = Img(inner.rectTransform, shapes[i](), new Color(.05f, .02f, .08f, .92f), new Vector2(size[i].x * .12f, -size[i].y * .05f), Vector2.one * size[i].y * .95f);   // the silhouette
-            var dots = Img(inner.rectTransform, Halftone(), new Color(0f, 0f, 0f, .22f), Vector2.zero, size[i] * 1.2f); dots.type = Image.Type.Tiled;   // comic print dots
-            var tagBox = Img(inner.rectTransform, null, Color.black, new Vector2(-size[i].x * .5f + 95f, -size[i].y * .5f + 38f), new Vector2(170, 48));
-            var tagText = Text(tagBox.rectTransform, Tags[i], 34, Color.white, Vector2.zero); tagText.alpha = 1f; tagText.fontStyle = FontStyles.Bold | FontStyles.Italic; tagText.rectTransform.sizeDelta = new Vector2(170, 48);
-            panels[i] = frame.rectTransform; art[i] = a.rectTransform;
-            var dir = (pos[i].x < 0 ? Vector2.left : Vector2.right) * 1300f + Vector2.up * (i % 2 == 0 ? 220f : -220f);
-            panelFrom[i] = pos[i] + dir; panelAt[i] = .35f + i * .95f;
-            frame.rectTransform.anchoredPosition = panelFrom[i];
-        }
-        flash = Img(crt, null, Color.clear, Vector2.zero, new Vector2(1700, 1000));
-        // "GAMES" in a tilted pink tag under the wordmark
-        gamesBox = Img(root, null, Color.clear, sub.rectTransform.anchoredPosition, new Vector2(230, 56));
-        gamesBox.rectTransform.localRotation = Quaternion.Euler(0, 0, -4f); gamesBox.transform.SetSiblingIndex(sub.transform.GetSiblingIndex());
-        sub.color = Color.white;
-    }
-
-    void Collage(float t, float dt)
-    {
-        if (!collage) return;
-        float b = t - Boom;
-        sky.color = new Color(1f, 1f, 1f, Smooth(0f, .6f, t));
-        for (int i = 0; i < panels.Length; i++)
-        {
-            float k = Mathf.Clamp01((t - panelAt[i]) / .45f);
-            panels[i].anchoredPosition = Vector2.LerpUnclamped(panelFrom[i], panelHome[i], Back(k));          // slam in, small overshoot
-            art[i].localScale = Vector3.one * (1f + .08f * Mathf.Clamp01((t - panelAt[i]) / 5f));            // slow push-in on the art
-            art[i].anchoredPosition += Vector2.right * dt * 6f;
-        }
-        if (b >= 0f)   // the BOOM: white flash, the collage burns away, the logo takes over
-        {
-            flash.color = new Color(1f, .95f, .85f, 1f - Smooth(0f, .5f, b));
-            collage.alpha = 1f - Smooth(.05f, .35f, b);
-            if (collage.alpha <= 0f) { collage.gameObject.SetActive(false); collage = null; }
-        }
-    }
-
-    static Sprite Gradient(Color top, Color bottom)
-    {
-        var tex = new Texture2D(2, 64) { wrapMode = TextureWrapMode.Clamp };
-        for (int y = 0; y < 64; y++) { var c = Color.Lerp(bottom, top, y / 63f); tex.SetPixel(0, y, c); tex.SetPixel(1, y, c); }
-        tex.Apply(); return Sprite.Create(tex, new Rect(0, 0, 2, 64), new Vector2(.5f, .5f));
-    }
-    static Sprite Halftone() => Shape(16, (u, v) => Mathf.Clamp01((.55f - Mathf.Sqrt(u * u + v * v)) * 8f));
-    static Sprite Knife() => Shape(128, (u, v) => { float blade = (v > -.15f && v < .18f && u > -.2f && u < .9f && v < .18f - (u - .2f) * .25f * Mathf.Max(0f, u - .2f) * 3f) ? 1f : 0f; float handle = (v > -.12f && v < .1f && u > -.85f && u < -.2f) ? 1f : 0f; return Mathf.Max(blade, handle); });
-    static Sprite Pan() => Shape(128, (u, v) =>
-    {
-        float pan = (Mathf.Abs(u + .1f) < .5f && v > -.45f && v < -.25f) ? 1f : 0f, handle = (u > .4f && u < .95f && v > -.36f && v < -.28f) ? 1f : 0f;
-        float flame = 0f; for (int f = -2; f <= 2; f++) { float x = u + .1f - f * .17f, y = v + .2f; float h = .35f + .15f * Mathf.Cos(f * 1.7f); if (y > 0f && y < h && Mathf.Abs(x) < .09f * (1f - y / h) + .02f) flame = 1f; }
-        return Mathf.Max(Mathf.Max(pan, handle), flame);
-    });
-    static Sprite Pot() => Shape(128, (u, v) =>
-    {
-        float pot = (Mathf.Abs(u) < .5f && v > -.7f && v < .0f) ? 1f : 0f, rim = (Mathf.Abs(u) < .6f && v >= .0f && v < .08f) ? 1f : 0f;
-        float steam = 0f; for (int s = -1; s <= 1; s++) { float x = u - s * .25f - .06f * Mathf.Sin(v * 12f + s); if (v > .15f && v < .85f && Mathf.Abs(x) < .035f) steam = 1f; }
-        return Mathf.Max(Mathf.Max(pot, rim), steam);
-    });
-    static Sprite Cleaver() => Shape(128, (u, v) =>
-    {
-        float blade = (u > -.35f && u < .55f && v > -.1f && v < .45f) && !((u - .35f) * (u - .35f) + (v - .3f) * (v - .3f) < .006f) ? 1f : 0f;   // with the hanging hole
-        float handle = (u > -.85f && u < -.35f && v > .05f && v < .22f) ? 1f : 0f; return Mathf.Max(blade, handle);
-    });
 
     // ---- drawn shapes and sound (no asset files)
     static Sprite Hat() => Shape(128, (u, v) =>   // chef's toque: puffy top + band, with a thin line between them
