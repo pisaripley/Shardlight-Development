@@ -14,6 +14,8 @@ public class NPCDialogue : MonoBehaviour, IInteractable
         public Choice[] choices;
         [Tooltip("-2 = next line, -1 = end, 0+ = jump to that line.")] public int next = -2;
         public string completeObjectiveId, addObjectiveId, objectiveText;
+        [Tooltip("Recorded line (optional). Or drop a file at Resources/Voice/<NPC name>/<line number>.")] public AudioClip voice;
+        [Tooltip("Optional: play Resources/Voice/<this id> instead.")] public string voiceId;
         public string giveItemId, giveItemName;
         [TextArea(1, 3)] public string giveItemDescription;
     }

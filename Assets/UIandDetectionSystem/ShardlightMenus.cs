@@ -470,7 +470,7 @@ public class ShardlightMenus : MonoBehaviour
 
     void ShowLine(int i)
     {
-        if (i < 0 || i >= npc.lines.Length) { var done = npc; Show(Screen.None); done.onFinished.Invoke(); return; }
+        if (i < 0 || i >= npc.lines.Length) { var done = npc; ShardVoice.Stop(); ShardMissions.Talked(done.npcName); Show(Screen.None); done.onFinished.Invoke(); return; }
         line = i; typed = 0f;
         var l = npc.lines[i];
         if (!string.IsNullOrEmpty(l.completeObjectiveId)) ShardlightHUD.CompleteObjective(l.completeObjectiveId);
@@ -482,6 +482,7 @@ public class ShardlightMenus : MonoBehaviour
         else Button(dlgChoices, vr ? "Continue" : "[E] Continue", Advance);
         ShardlightHUD.PlayChime(8);
         Narrator.Say(npc.npcName + ". " + l.text);
+        ShardVoice.SpeakLine(npc, i);                         // recorded voice + talking animation
     }
 
     void Advance()

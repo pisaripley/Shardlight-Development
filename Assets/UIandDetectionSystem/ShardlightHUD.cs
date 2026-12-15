@@ -147,6 +147,7 @@ public class ShardlightHUD : MonoBehaviour
     }
     public static void CompleteObjective(string id)
     {
+        ShardMissions.ObjectiveDone(id);                     // mission steps waiting on "id:<id>"
         var h = Instance; var o = h ? h.Find(id) : null; if (o == null || o.done) return;
         o.done = true; h.Play(h.objectiveClip, 1); h.RefreshObjectives(); h.StartCoroutine(h.RemoveLater(o));
     }
