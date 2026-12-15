@@ -50,7 +50,7 @@ public static class StoryTools
     [MenuItem("Tools/Shardlight/Story/Reset Saved Progress")]
     static void ResetSave()
     {
-        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw" }) PlayerPrefs.DeleteKey("story." + k);
+        for (int slot = 1; slot <= Story.Slots; slot++) Story.DeleteSlot(slot);   // every save slot
         PlayerPrefs.Save();
         Debug.Log("Shardlight: story progress reset (chapters, shards, checkpoints, one-time beats and tutorials).");
     }

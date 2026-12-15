@@ -14,7 +14,40 @@ public static class Story
     public static string[] Titles = { "THE NIGHT THE LIGHT BROKE", "THE FOREST OF ECHOES", "THE MOUNTAIN PASS", "THE ANCIENT RUINS", "THE BEACON" };
     public static string MainMenuScene = "MainMenu";
 
-    const string K = "story.";
+    // ---------------------------------------------------------------- save slots
+    // Three saves. Slot 1 uses the original keys, so progress from before slots existed is Slot 1.
+    // Everything below (chapter, shards, story flags incl. finished missions, checkpoint) is per slot.
+    public const int Slots = 3;
+    public static int Slot { get => Mathf.Clamp(PlayerPrefs.GetInt("story.slot", 1), 1, Slots); set { PlayerPrefs.SetInt("story.slot", Mathf.Clamp(value, 1, Slots)); PlayerPrefs.Save(); } }
+    static string Prefix(int slot) => slot <= 1 ? "story." : "story.s" + slot + ".";
+    static string K => Prefix(Slot);
+    public static bool SlotUsed(int slot) => PlayerPrefs.HasKey(Prefix(slot) + "chapter");
+    public static bool AnySave { get { for (int i = 1; i <= Slots; i++) if (SlotUsed(i)) return true; return false; } }
+    public static int ShardCount(int slot) { int n = 0; foreach (var s in PlayerPrefs.GetString(Prefix(slot) + "shards", "").Split(',')) if (s.Length > 0) n++; return n; }
+    /// "Chapter 2 · The Forest of Echoes · 1 shard · 15 Dec 21:40", or "Empty".
+    public static string SlotInfo(int slot)
+    {
+        if (!SlotUsed(slot)) return "Empty";
+        string ch = PlayerPrefs.GetString(Prefix(slot) + "chapter", Chapters[0]); int i = System.Array.IndexOf(Chapters, ch);
+        string title = i >= 0 && i < Titles.Length ? "Chapter " + (i + 1) + " · " + System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Titles[i].ToLowerInvariant()) : ch;
+        int n = ShardCount(slot); string when = PlayerPrefs.GetString(Prefix(slot) + "time", "");
+        return title + " · " + n + (n == 1 ? " shard" : " shards") + (when.Length > 0 ? " · " + when : "");
+    }
+    static void Stamp() { PlayerPrefs.SetString(K + "time", System.DateTime.Now.ToString("d MMM HH:mm")); }
+    /// Save now, here (Pause > Save Game): your spot in this chapter, shards and story progress.
+    public static bool SaveGame()
+    {
+        var p = Player(); if (Chapter < 0 || !p) return false;
+        var cam = Camera.main; var at = new GameObject("save point").transform;
+        at.SetPositionAndRotation(p.position, Quaternion.Euler(0f, cam ? cam.transform.eulerAngles.y : p.eulerAngles.y, 0f));
+        SaveCheckpoint(at); Object.Destroy(at.gameObject);
+        return true;
+    }
+    public static void DeleteSlot(int slot)
+    {
+        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw", "time" }) PlayerPrefs.DeleteKey(Prefix(slot) + k);
+        PlayerPrefs.Save();
+    }
 
     // ---------------------------------------------------------------- chapters
     /// Index of the chapter that's playing (-1 = not a story scene, e.g. the menu).
@@ -24,10 +57,9 @@ public static class Story
 
     public static void NewGame()
     {
-        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw" }) PlayerPrefs.DeleteKey(K + k);
-        PlayerPrefs.Save();
+        DeleteSlot(Slot);
         Inventory.Clear(); ShardlightHUD.ResetProgress(); WantedSystem.Clear();
-        PlayerPrefs.SetString(K + "chapter", Chapters[0]);
+        PlayerPrefs.SetString(K + "chapter", Chapters[0]); Stamp(); PlayerPrefs.Save();
         Load(Chapters[0]);
     }
 
@@ -43,7 +75,7 @@ public static class Story
         SaveShards(); ClearCheckpoint();
         int i = Chapter;
         if (i < 0 || i + 1 >= Chapters.Length) { PlayerPrefs.DeleteKey(K + "chapter"); Load(MainMenuScene, "THE LIGHT RETURNS"); return; }
-        PlayerPrefs.SetString(K + "chapter", Chapters[i + 1]); PlayerPrefs.Save();
+        PlayerPrefs.SetString(K + "chapter", Chapters[i + 1]); Stamp(); PlayerPrefs.Save();
         Load(Chapters[i + 1]);
     }
 
@@ -84,7 +116,7 @@ public static class Story
         PlayerPrefs.SetFloat(K + "cp.x", at.position.x); PlayerPrefs.SetFloat(K + "cp.y", at.position.y); PlayerPrefs.SetFloat(K + "cp.z", at.position.z);
         PlayerPrefs.SetFloat(K + "cp.yaw", at.eulerAngles.y);
         PlayerPrefs.SetString(K + "chapter", SceneManager.GetActiveScene().name);
-        SaveShards(); PlayerPrefs.Save();
+        SaveShards(); Stamp(); PlayerPrefs.Save();
     }
     public static void ClearCheckpoint() { PlayerPrefs.DeleteKey(K + "cp.scene"); }
     static bool CheckpointHere => PlayerPrefs.GetString(K + "cp.scene", "") == SceneManager.GetActiveScene().name;

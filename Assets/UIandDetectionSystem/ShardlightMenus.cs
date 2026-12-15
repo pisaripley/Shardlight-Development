@@ -15,7 +15,9 @@ using UnityEngine.XR;
 [DefaultExecutionOrder(-40)]
 public class ShardlightMenus : MonoBehaviour
 {
-    enum Screen { None, Main, Pause, Settings, Dialogue, Controls, Keys, Access, Loading, EchoBriefing }
+    enum Screen { None, Main, Pause, Settings, Dialogue, Controls, Keys, Access, Loading, EchoBriefing, Slots }
+    enum SlotMode { Load, NewGame, Save }
+    SlotMode slotMode;
 
     [Header("Scenes")]
     public bool isMainMenu;
@@ -295,15 +297,37 @@ public class ShardlightMenus : MonoBehaviour
             case Screen.Main:
                 Title(page, "SHARD", "Bring back the light of Veyra", new Vector2(0, 125), 64);
                 var m = List(page, new Vector2(0, 10), 520, true);
-                if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the saved chapter / checkpoint
-                Button(m, Story.HasSave ? "New Game" : "Begin", Story.NewGame);   // fresh game from the first chapter
+                if (Story.HasSave) Button(m, "Continue", Story.Continue);   // back to the last-used slot's chapter / checkpoint
+                if (Story.AnySave) Button(m, "Load Game", () => { slotMode = SlotMode.Load; Show(Screen.Slots); });
+                Button(m, Story.AnySave ? "New Game" : "Begin", () => { if (!Story.AnySave) { Story.Slot = 1; Story.NewGame(); } else { slotMode = SlotMode.NewGame; Show(Screen.Slots); } });
                 Button(m, "Settings", () => Show(Screen.Settings));
                 Button(m, "Controls", () => Show(Screen.Controls));
                 Button(m, "Credits", () => ShardlightCredits.Play(() => Show(Screen.Main), () => Show(Screen.None)));   // menu stays underneath until the credits cover it, and is back before they fade
                 Button(m, "Quit", Quit);
-                int saved = 0; foreach (var n in PlayerPrefs.GetString("story.shards", "").Split(',')) if (n.Length > 0) saved++;
+                int saved = Story.ShardCount(Story.Slot);
                 Sockets(page, new Vector2(0, -398), Mathf.Min(saved, 3), saved + " of 3 shards restored");
                 break;
+            case Screen.Slots:
+            {
+                string heading = slotMode == SlotMode.Load ? "LOAD GAME" : slotMode == SlotMode.Save ? "SAVE GAME" : "NEW GAME";
+                string sub = slotMode == SlotMode.NewGame ? "Choose a slot. A used slot will be overwritten." : slotMode == SlotMode.Save ? "Saves where you stand, with your shards and story so far." : "Pick up where you left off.";
+                Title(page, heading, sub, new Vector2(0, 170), 52);
+                var sl = List(page, new Vector2(0, 40), 760, true);
+                for (int i = 1; i <= Story.Slots; i++)
+                {
+                    int slot = i; bool used = Story.SlotUsed(slot);
+                    if (slotMode == SlotMode.Load && !used) continue;
+                    Button(sl, "Slot " + slot + "   " + Story.SlotInfo(slot) + (slot == Story.Slot && used ? "   (last played)" : ""), () =>
+                    {
+                        Story.Slot = slot;
+                        if (slotMode == SlotMode.Load) Story.Continue();
+                        else if (slotMode == SlotMode.NewGame) Story.NewGame();
+                        else { bool ok = Story.SaveGame(); Show(Screen.Pause); ShardlightHUD.ShowHint(ok ? "Game saved to slot " + slot + "." : "Can't save here.", 3f); }
+                    });
+                }
+                Button(sl, "Back", () => Show(isMainMenu ? Screen.Main : Screen.Pause));
+                break;
+            }
             case Screen.Pause:
                 int ch = Story.Chapter;
                 string where = ch >= 0 ? "Chapter " + (ch + 1) + "  \u00b7  " + Story.Titles[Mathf.Min(ch, Story.Titles.Length - 1)].ToLowerInvariant() : SceneManager.GetActiveScene().name;
@@ -323,6 +347,7 @@ public class ShardlightMenus : MonoBehaviour
                 Button(p, "Resume", () => Show(Screen.None));
                 Button(p, "Satchel", () => { Show(Screen.None); if (vr) ShardlightHUD.ShowHint("Your gear is on your body: {bow} over your right shoulder, {sword} left hip, {torch} right hip, {bombs} and {potions} on your belt, {keys} in your chest pouch. Reach and squeeze grip.", 6f); else wristInventory.ToggleDesktop(); });
                 Button(p, "Map", () => { Show(Screen.None); ShardMap.Show(true); });
+                if (Story.Chapter >= 0) Button(p, "Save Game", () => { slotMode = SlotMode.Save; Show(Screen.Slots); });
                 Button(p, "Settings", () => Show(Screen.Settings));
                 Button(p, "Controls", () => Show(Screen.Controls));
                 Button(p, "Echo Trial", () => Show(Screen.EchoBriefing));
