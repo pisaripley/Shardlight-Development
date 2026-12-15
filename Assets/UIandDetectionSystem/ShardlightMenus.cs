@@ -317,13 +317,14 @@ public class ShardlightMenus : MonoBehaviour
                 {
                     int slot = i; bool used = Story.SlotUsed(slot);
                     if (slotMode == SlotMode.Load && !used) continue;
-                    Button(sl, "Slot " + slot + "   " + Story.SlotInfo(slot) + (slot == Story.Slot && used ? "   (last played)" : ""), () =>
+                    var row = Button(sl, "Slot " + slot + (slot == Story.Slot && used ? "  \u2022  last played" : ""), () =>
                     {
                         Story.Slot = slot;
                         if (slotMode == SlotMode.Load) Story.Continue();
                         else if (slotMode == SlotMode.NewGame) Story.NewGame();
                         else { bool ok = Story.SaveGame(); Show(Screen.Pause); ShardlightHUD.ShowHint(ok ? "Game saved to slot " + slot + "." : "Can't save here.", 3f); }
                     });
+                    SlotDetails((RectTransform)row.transform, slot, used);
                 }
                 Button(sl, "Back", () => Show(isMainMenu ? Screen.Main : Screen.Pause));
                 break;
@@ -909,6 +910,23 @@ public class ShardlightMenus : MonoBehaviour
 
     // An option is just its words. Pointing at it (laser, mouse, stick, keys) lights it: brighter letters, a thin gold
     // underline and a shard either side. Each option is a tall, full-width target so it's easy to hit with a VR laser.
+    // A slot row: name on top, a short summary under it, and a bar for how much of the story is done.
+    void SlotDetails(RectTransform r, int slot, bool used)
+    {
+        const float h = 104f;
+        r.GetComponent<LayoutElement>().preferredHeight = h; r.sizeDelta = new Vector2(r.sizeDelta.x, h);
+        var name = r.GetComponentInChildren<TextMeshProUGUI>(); name.rectTransform.offsetMin = new Vector2(0, 52); name.rectTransform.offsetMax = Vector2.zero;
+        var info = Label(r, Story.SlotShort(slot), 18, textColor * (used ? .75f : .45f), TextAlignmentOptions.Center);
+        Place(info.rectTransform, new Vector2(0, -2), new Vector2(700, 26)); info.raycastTarget = false;
+        if (!used) return;
+        float p = Story.SlotProgress(slot);
+        var track = Img(Rect("Progress", r), new Color(1f, 1f, 1f, .12f)); track.raycastTarget = false; Place(track.rectTransform, new Vector2(0, -30), new Vector2(420, 6));
+        var fill = Img(Rect("Done", track.rectTransform), gold); fill.raycastTarget = false;
+        var fr = fill.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(Mathf.Clamp01(p), 1f); fr.offsetMin = fr.offsetMax = Vector2.zero;
+        var pct = Label(r, Mathf.RoundToInt(p * 100f) + "%", 16, gold, TextAlignmentOptions.Left); pct.raycastTarget = false;
+        Place(pct.rectTransform, new Vector2(250, -30), new Vector2(60, 22));
+    }
+
     Button Button(Transform parent, string text, UnityAction onClick)
     {
         bool left = parent.GetComponent<VerticalLayoutGroup>() && parent.GetComponent<VerticalLayoutGroup>().childAlignment == TextAnchor.UpperLeft;

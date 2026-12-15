@@ -37,6 +37,23 @@ public static class Story
         int n = ShardCount(slot); string when = PlayerPrefs.GetString(Prefix(slot) + "time", "");
         return title + " · " + n + (n == 1 ? " shard" : " shards") + (when.Length > 0 ? " · " + when : "");
     }
+    /// 0..1: how much of the story this slot has finished (missions passed out of all missions).
+    public static float SlotProgress(int slot)
+    {
+        if (!SlotUsed(slot)) return 0f;
+        string flags = PlayerPrefs.GetString(Prefix(slot) + "flags", "|"); int done = 0;
+        foreach (var m in ShardMissions.All) if (flags.Contains("|mission:" + m.id + "|")) done++;
+        return ShardMissions.All.Length > 0 ? done / (float)ShardMissions.All.Length : 0f;
+    }
+    /// Short line for the slot screen: "Ch. 2 · Cast Out · 1/3 shards · 15 Dec 21:40".
+    public static string SlotShort(int slot)
+    {
+        if (!SlotUsed(slot)) return "Empty";
+        string ch = PlayerPrefs.GetString(Prefix(slot) + "chapter", Chapters[0]); int i = System.Array.IndexOf(Chapters, Home(ch));
+        string title = i >= 0 && i < Titles.Length ? "Ch. " + (i + 1) + " \u00b7 " + System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Titles[i].ToLowerInvariant()) : ch;
+        string when = PlayerPrefs.GetString(Prefix(slot) + "time", "");
+        return title + " \u00b7 " + ShardCount(slot) + "/3 shards" + (when.Length > 0 ? " \u00b7 " + when : "");
+    }
     static void Stamp() { PlayerPrefs.SetString(K + "time", System.DateTime.Now.ToString("d MMM HH:mm")); }
     /// Save now, here (Pause > Save Game): your spot in this chapter, shards and story progress.
     public static bool SaveGame()
