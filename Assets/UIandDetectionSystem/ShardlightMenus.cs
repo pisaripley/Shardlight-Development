@@ -110,7 +110,10 @@ public class ShardlightMenus : MonoBehaviour
         {
             canvas.renderMode = RenderMode.WorldSpace;
             overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f);
-            root.sizeDelta = new Vector2(1400, 900); root.localScale = Vector3.one * vrScale * (Camera.main ? Mathf.Abs(Camera.main.transform.lossyScale.x) : 1f);
+            // VR: a wide, room-sized view (about 115 degrees at 2.4 m), not a small screen in front of your face.
+            // More canvas = everything spreads out; the farther, larger scale keeps text bigger to the eye than before.
+            vrDistance = 2.4f; vrScale = .0029f;
+            root.sizeDelta = new Vector2(2600, 1500); root.localScale = Vector3.one * vrScale * (Camera.main ? Mathf.Abs(Camera.main.transform.lossyScale.x) : 1f);
             var tracked = Type.GetType("UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster, Unity.XR.Interaction.Toolkit");
             if (tracked != null) go.AddComponent(tracked);          // lets controller rays click the buttons
         }
@@ -669,7 +672,7 @@ public class ShardlightMenus : MonoBehaviour
     {
         var l = Rect("Options", parent, pos, new Vector2(width, 420));
         var panelBg = l.gameObject.AddComponent<Image>(); panelBg.color = new Color(.03f, .04f, .06f, .78f); panelBg.raycastTarget = false;   // dark backing: text stays readable over any background
-        var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 6; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
+        var v = l.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = vr ? 14 : 6; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
         v.padding = new RectOffset(28, 28, 20, 20);
         var fit = l.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize; l.pivot = new Vector2(.5f, 1f);   // list grows down from its position, under the heading
         v.childAlignment = centred ? TextAnchor.UpperCenter : TextAnchor.UpperLeft;
