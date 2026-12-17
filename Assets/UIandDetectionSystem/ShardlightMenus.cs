@@ -154,6 +154,7 @@ public class ShardlightMenus : MonoBehaviour
         string g = "<color=#" + ColorUtility.ToHtmlStringRGB(gold) + ">", e = "</color>", gap = "      ";
         bool atTop = screen == Screen.Main;                                  // nothing to go back to on the title screen
         string backWord = screen == Screen.Pause ? "Resume" : "Back";
+        if (vr && QuestHands.Tracked) return "Look at a button  •  Right thumb + middle to select" + (atTop ? "" : "  •  Hold right thumb + ring to go back");
         if (vr) return g + "Trigger" + e + "  Select" + (atTop ? "" : gap + g + "Menu" + e + "  " + backWord);
         if (ShardlightKeys.UsingGamepad)
         {
@@ -175,19 +176,22 @@ public class ShardlightMenus : MonoBehaviour
     void Update()
     {
         AnimateTheme();
+        if (vr && ShardlightHUD.SafetyOpen) return;
+        bool handBack = vr && QuestHands.Back;
+        bool handSelect = vr && QuestHands.Select;
         if (ShardlightCredits.Playing || ShardlightFail.Showing) return;   // the credits handle their own input (hold Esc / B to skip)
         if (soundscape && soundscape.InTrial)   // Echo Trial running: it handles its own input
         {
-            if (soundscape.Tick(pauseIn.WasPressedThisFrame(), interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
+            if (soundscape.Tick(handBack || pauseIn.WasPressedThisFrame(), handSelect || interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
             return;
         }
         if (footer) footer.text = FooterText();   // follows whichever device you last touched
         if (waiting != null) { CaptureKey(); return; }
-        if (vr && screen != Screen.None) VrMenu();
+        if (vr && screen != Screen.None && VrMenu()) return;
         bool satchelOpen = !vr && wristInventory && wristInventory.IsOpen;
         bool padBack = backIn.WasPressedThisFrame() && (satchelOpen || (screen != Screen.None && screen != Screen.Main && screen != Screen.Dialogue && screen != Screen.Loading));
-        if (screen == Screen.Dialogue && (pauseIn.WasPressedThisFrame() || backIn.WasPressedThisFrame())) { EndDialogue(); return; }   // Esc / Start / Menu / B: stop talking
-        if (pauseIn.WasPressedThisFrame() || padBack)
+        if (screen == Screen.Dialogue && (handBack || pauseIn.WasPressedThisFrame() || backIn.WasPressedThisFrame())) { EndDialogue(); return; }   // Esc / Start / Menu / B: stop talking
+        if (handBack || pauseIn.WasPressedThisFrame() || padBack)
         {
             if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
             if (screen == Screen.None) Show(Screen.Pause);
@@ -215,26 +219,31 @@ public class ShardlightMenus : MonoBehaviour
             else if (vr)
             {
                 float best = float.MaxValue;
-                foreach (var c in Physics.OverlapSphere(cam.position, interactRange, ~0, QueryTriggerInteraction.Collide))
+                // Let the player see and select all four runes from the objective marker.
+                // Other interactions retain their normal range.
+                foreach (var c in Physics.OverlapSphere(cam.position, Mathf.Max(4.5f, interactRange), ~0, QueryTriggerInteraction.Collide))
                 {
                     var i = c.GetComponentInParent<IInteractable>(); if (i == null) continue;
-                    Vector3 to = c.transform.position - cam.position;
+                    bool rune = i is RuneStone;
+                    if (!rune && (c.ClosestPoint(cam.position) - cam.position).sqrMagnitude > interactRange * interactRange) continue;
+                    Vector3 to = c.bounds.center - cam.position;
                     float ang = Vector3.Angle(cam.forward, to), score = to.magnitude * (1f + ang / 20f);   // what you're facing wins over what's merely closest
-                    if (ang < 50f && score < best) { best = score; found = i; }
+                    if (rune && ang < 10f) score = ang * .01f;
+                    if (ang < (rune ? 16f : 50f) && score < best) { best = score; found = i; }
                 }
             }
         }
-        if (found != focus && found != null) Narrator.Say((vr ? "Pull the trigger to " : "Press " + ShardlightKeys.Name("Interact") + " to ") + found.Prompt.ToLower());
+        if (found != focus && found != null) Narrator.Say((vr ? "Pinch right thumb and middle finger or pull the trigger to " : "Press " + ShardlightKeys.Name("Interact") + " to ") + found.Prompt.ToLower());
         focus = found;
         // VR: the prompt floats above the thing itself (ShardlightContextHints draws its own, richer one for ShardlightInteractables)
-        if (vr && focus is Component fc && !(focus is ShardlightInteractable)) VRWorldPrompt.Show(fc, "{Trigger}   " + focus.Prompt);
+        if (vr && focus is Component fc && !(focus is ShardlightInteractable)) VRWorldPrompt.Show(fc, (QuestHands.Tracked ? "{Right middle pinch}   " : "{Trigger}   ") + focus.Prompt);
         if (prompt) prompt.text = focus != null ? "<color=#" + ColorUtility.ToHtmlStringRGB(gold) + ">[" + ShardlightKeys.Name("Interact") + "]</color>  " + focus.Prompt : "";
-        if (focus != null && (interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) { ShardlightHUD.PlayChime(7); focus.Interact(); }
+        if (focus != null && (handSelect || interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) { ShardlightHUD.PlayChime(7); focus.Interact(); }
     }
 
     // VR: thumbstick up/down moves between options, A chooses (the laser and trigger work too).
     // If you turn away from an open menu, it glides back in front of you.
-    void VrMenu()
+    bool VrMenu()
     {
         if (navStick == null)
         {
@@ -249,6 +258,26 @@ public class ShardlightMenus : MonoBehaviour
             var s = (screen == Screen.Dialogue ? navRight : navStick).ReadValue<Vector2>();
             float y = screen == Screen.Dialogue && Mathf.Abs(s.x) > Mathf.Abs(s.y) ? -s.x : s.y;   // dialogue choices sit in a row
             int at = items.FindIndex(x => x.b.gameObject == EventSystem.current.currentSelectedGameObject);
+            // Gaze targets the actual world-space button. Do not confirm a stale selection.
+            int lookedAt = -1;
+            if (QuestHands.Tracked && Camera.main)
+            {
+                var cam = Camera.main.transform;
+                var ray = new Ray(cam.position, cam.forward);
+                for (int i = 0; i < items.Count; ++i)
+                {
+                    var button = items[i].b;
+                    if (!button.isActiveAndEnabled || !button.IsInteractable()) continue;
+                    var rect = (RectTransform)button.transform;
+                    if (new Plane(rect.forward, rect.position).Raycast(ray, out var distance) &&
+                        rect.rect.Contains(rect.InverseTransformPoint(ray.GetPoint(distance))))
+                    {
+                        lookedAt = i;
+                        if (at != i) EventSystem.current.SetSelectedGameObject(button.gameObject);
+                        break;
+                    }
+                }
+            }
             if (Mathf.Abs(y) > .7f && !stickHeld)
             {
                 stickHeld = true;
@@ -259,9 +288,14 @@ public class ShardlightMenus : MonoBehaviour
             // right trigger also continues a line with no choices (with choices, point and pull, or use A)
             bool noChoices = screen == Screen.Dialogue && npc != null && (npc.lines[line].choices == null || npc.lines[line].choices.Length == 0);
             bool press = navSubmit.WasPressedThisFrame() || (noChoices && interactIn.WasPressedThisFrame());
-            if (press) { if (at < 0) at = 0; items[at].b.onClick.Invoke(); }
+            if (QuestHands.Select && (lookedAt >= 0 || noChoices))
+            {
+                if (noChoices) Advance(); else items[lookedAt].b.onClick.Invoke();
+                return true;
+            }
+            if (press) { if (at < 0) at = 0; items[at].b.onClick.Invoke(); return true; }
         }
-        // The menu stays where it opened (fixed in the world); it no longer glides after your head.
+        return false;
     }
 
     // ---------------------------------------------------------------- screens
@@ -402,9 +436,9 @@ public class ShardlightMenus : MonoBehaviour
                         "Climb", "Squeeze grip on a wall and pull", "Items", "Hold " + ShardlightKeys.VRName("Inventory") + ", tilt left stick, let go", "Put away", "Pick the same item again",
                         "Use", "Trigger: shoot, throw a bomb, drink", "Bow", "Or grip the string with your other hand, pull, let go", "Throw / drop", "Squeeze grip, let go mid-swing", "Melee", "Just swing the controller", "Pray", "Hold " + ShardlightKeys.VRName("Pray"), "Interact", "Right trigger", "Menu", "Left menu button"), 19, textColor, TextAlignmentOptions.TopLeft);
                     Label(cols, Keys("HANDS",
-                        "Walk", "Right pinch, then drag like a joystick", "Turn", "Turn your body", "Climb", "Make a fist on a wall and pull",
-                        "Items", "Reach to a holster on your body, pinch or make a fist", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
-                        "Pray", "Press your palms together at your chest", "Start", "Raise one fist up, the other down"), 19, textColor, TextAlignmentOptions.TopLeft);
+                        "Walk", "Hold left thumb to middle, look ahead", "Turn", "Turn your body", "Select", "Look and pinch right thumb + middle",
+                        "Items", "Make a fist at a holster", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
+                        "Pause", "Hold right thumb + ring", "Start", "Hold right thumb + middle"), 19, textColor, TextAlignmentOptions.TopLeft);
                 }
                 else if (ShardlightKeys.UsingGamepad)   // playing on a controller: show its buttons
                 {
@@ -525,7 +559,7 @@ public class ShardlightMenus : MonoBehaviour
         foreach (Transform c in dlgChoices) Destroy(c.gameObject);
         if (l.choices != null && l.choices.Length > 0)
             for (int c = 0; c < l.choices.Length; c++) { var ch = l.choices[c]; Button(dlgChoices, (c + 1) + ". " + ch.text, () => ShowLine(ch.goTo)); }
-        else Button(dlgChoices, vr ? "Continue   (A / Trigger)" : "[E] Continue", Advance);
+        else Button(dlgChoices, vr ? "Continue (right middle pinch / A)" : "[E] Continue", Advance);
         int added = l.choices != null && l.choices.Length > 0 ? l.choices.Length : 1;   // (the old buttons are still children until the frame ends)
         if (vr && EventSystem.current && dlgChoices.childCount >= added) EventSystem.current.SetSelectedGameObject(dlgChoices.GetChild(dlgChoices.childCount - added).gameObject);   // first new one highlighted, so A works straight away
         ShardlightHUD.PlayChime(8);

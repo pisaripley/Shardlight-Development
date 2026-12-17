@@ -101,7 +101,7 @@ public class ShardlightHUD : MonoBehaviour
     Image hurtImg; float hurt;
     Image border; float borderFlash; bool wasSusBorder, wasDetBorder; Sprite glowSprite;
     readonly List<RectTransform> waves = new List<RectTransform>(); readonly List<float> heat = new List<float>();
-    GameObject safety; Image safetyGlow, safetyIcon; float poseTime, fistsTime, glow, shine = -1f, enterTime; bool entered; float skipTime; UnityEngine.InputSystem.InputAction skipIn; MonoBehaviour player; System.Reflection.MethodInfo handFn;
+    GameObject safety; Image safetyGlow, safetyIcon; float poseTime, fistsTime, glow, shine = -1f, enterTime; bool entered; float skipTime; UnityEngine.InputSystem.InputAction skipIn; public static bool SafetyOpen => Instance && Instance.safety;
     CanvasGroup ammoGroup; Image ammoIcon, ammoBar; TextMeshProUGUI ammoText; Sprite arrowIcon, bombIcon; int lastAmmo = -1; float ammoPop;
     Image reticle, hitX; float hitFlash; bool hitKill;
     readonly Dictionary<string, Image> aims = new Dictionary<string, Image>();
@@ -342,7 +342,7 @@ public class ShardlightHUD : MonoBehaviour
         built = true;
         PrepareIntro();
         if (showSnapshot) PlayerSnapshot.Get();            // start tracking your movement now, so the photo catches you mid-action
-        RefreshShards(); RefreshObjectives(); ShowHint(startHint + (vr ? "\nControls: open the menu (left menu button) > {Controls}." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
+        RefreshShards(); RefreshObjectives(); ShowHint(startHint + (vr ? "\nLeft thumb + middle: walk. Right thumb + middle: interact. Hold right thumb + ring: menu." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
     }
 
     // ---------------------------------------------------------------- per frame
@@ -618,7 +618,7 @@ public class ShardlightHUD : MonoBehaviour
             "-  Keep your {boundary} on and stop if you get close to it."), 21, textColor);
         body.alignment = TextAlignmentOptions.TopLeft;
         var br = body.rectTransform; br.anchorMin = Vector2.zero; br.anchorMax = Vector2.one; br.offsetMin = new Vector2(60f, 350f); br.offsetMax = new Vector2(-60f, -100f);
-        var how = Text(p, Markup(vr ? "Ready? Give the battle cry: raise one {fist} high above your head and clench the other {fist} down at your side.\n<size=75%><alpha=#BB>Controllers: squeeze both {grips} while you do it, or hold {A} to continue.</size>"
+        var how = Text(p, Markup(vr ? "Ready? Give the battle cry: raise one {fist} high above your head and clench the other {fist} down at your side.\n<size=75%><alpha=#BB>Or hold right thumb to middle finger for 1.5 seconds. Controllers: hold {A}.</size>"
                                     : (UnityEngine.InputSystem.Gamepad.current != null ? "Ready? Press " + (ShardlightKeys.PlayStation ? "{Cross}" : "{A}") + " to begin.  <size=75%><alpha=#BB>(Keyboard: {Enter})</size>"
                                                                                        : "Ready? Press {Enter} to begin.")), 22, textColor, FontStyles.Bold);
         how.alignment = TextAlignmentOptions.Center;
@@ -647,7 +647,7 @@ public class ShardlightHUD : MonoBehaviour
             if (shine < 1f) return;
             Destroy(safety); safety = null; skipIn?.Dispose(); skipIn = null;
             if (!ShardlightMenus.IsOpen) Time.timeScale = 1f;
-            ShowHint(startHint + (vr ? "\nControls: open the menu (left menu button) > {Controls}." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
+            ShowHint(startHint + (vr ? "\nLeft thumb + middle: walk. Right thumb + middle: interact. Hold right thumb + ring: menu." : "\nPress {" + ShardlightKeys.Name("Controls") + "} for controls."), 9f);
             return;
         }
         if (!vr)   // desktop: Enter makes the warrior glow up, then shine
@@ -669,7 +669,7 @@ public class ShardlightHUD : MonoBehaviour
             fistsTime = fl && fr ? fistsTime + dt : 0f;
             // always-available way through (hands not tracked, or an older player script): hold A for 1.5 s
             if (skipIn == null) { skipIn = new UnityEngine.InputSystem.InputAction("Safety OK", UnityEngine.InputSystem.InputActionType.Button, "<XRController>{RightHand}/primaryButton"); skipIn.Enable(); }
-            skipTime = skipIn.IsPressed() ? skipTime + dt : 0f;
+            skipTime = (skipIn.IsPressed() || QuestHands.HoldingSelect) ? skipTime + dt : 0f;
             progress = Mathf.Max(Mathf.Max(poseTime / Mathf.Max(.1f, poseHold), fistsTime / 3f), skipTime / 1.5f);
         }
         float target = progress > 0f ? .45f + .55f * Mathf.Clamp01(progress) : raised;
@@ -682,18 +682,14 @@ public class ShardlightHUD : MonoBehaviour
         shine = 0f; Play(null, 2);   // shine, then back to the game
     }
 
-    // Reads a hand from the player script by name, so the HUD still compiles if that script is an older copy.
-    bool PlayerHand(bool left, out Vector3 pos, out bool fist)
+    static bool PlayerHand(bool left, out Vector3 pos, out bool fist)
     {
-        pos = default; fist = false;
-        if (!player)
-            foreach (var b in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
-                if (b.GetType().Name == "DesktopForestPlayer") { player = b; handFn = b.GetType().GetMethod("Hand"); break; }
-        if (!player || handFn == null) return false;
-        var args = new object[] { left, null, null };
-        bool ok = (bool)handFn.Invoke(player, args);
-        pos = (Vector3)args[1]; fist = (bool)args[2];
-        return ok;
+        var hand = QuestHands.Hand(left);
+        var cam = Camera.main;
+        var space = cam ? cam.transform.parent : null;
+        pos = space ? space.TransformPoint(hand.palm) : hand.palm;
+        fist = hand.fist;
+        return hand.tracked;
     }
 
     // Battle-cry warrior icon: Assets/Resources/BattleCry.png (any import settings). Missing = no icon.

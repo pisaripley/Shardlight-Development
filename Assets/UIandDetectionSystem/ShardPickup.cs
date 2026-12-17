@@ -29,7 +29,7 @@ public class ShardPickup : MonoBehaviour
         transform.localPosition = start + Vector3.up * Mathf.Sin(Time.time * 1.5f) * .08f;
     }
 
-    void OnTriggerEnter(Collider other) { if (ShardlightHUD.IsPlayer(other)) Collect(); }
+    void OnTriggerEnter(Collider other) { if (Story.IsPlayer(other)) Collect(); }
 
     public void Collect()
     {

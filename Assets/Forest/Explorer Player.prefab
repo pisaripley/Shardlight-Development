@@ -788,7 +788,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 346109850013886569}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 36835327923124688}
@@ -5371,7 +5371,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 2191242395010109423}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 4853253293642674779}
@@ -16767,7 +16767,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 6221130831900372456}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 1734194849222458945}
@@ -18613,7 +18613,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 7119798947517874577}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 5910787325372009049}
@@ -19042,7 +19042,7 @@ GameObject:
   - component: {fileID: 825916959550966236}
   m_Layer: 2
   m_Name: Explorer Player
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0

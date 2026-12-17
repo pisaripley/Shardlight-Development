@@ -77,7 +77,7 @@ public class ShardlightFail : MonoBehaviour
             {
                 prompt.text = PromptText(); prompt.alpha = Mathf.SmoothStep(0f, 1f, t / .6f);
                 if (vr) Place();
-                if (Time.unscaledTime > lockout && retryIn.WasPressedThisFrame()) break;
+                if (Time.unscaledTime > lockout && (retryIn.WasPressedThisFrame() || (vr && QuestHands.Select))) break;
                 yield return null;
             }
             // retry: back to the last checkpoint (or the chapter start), full health
@@ -102,7 +102,7 @@ public class ShardlightFail : MonoBehaviour
     static string PromptText()
     {
         const string g = "<color=#FFD16B>", e = "</color>";
-        if (UnityEngine.XR.XRSettings.isDeviceActive) return g + "A" + e + "  or  " + g + "Trigger" + e + "   Retry from checkpoint";
+        if (UnityEngine.XR.XRSettings.isDeviceActive) return "Right thumb + middle or A to retry from checkpoint";
         if (ShardlightKeys.UsingGamepad) return g + (ShardlightKeys.PlayStation ? "Cross" : "A") + e + "   Retry from checkpoint";
         return g + "Enter" + e + "  or  " + g + "Space" + e + "   Retry from checkpoint";
     }

@@ -23,6 +23,8 @@ public sealed class VRLocomotion : MonoBehaviour
     ContinuousTurnProvider smooth;
     InputAction stick, sprintClick;
     bool sprintOn;
+    CharacterController body;
+    float handWalkTime;
 
     void Start()
     {
@@ -34,6 +36,7 @@ public sealed class VRLocomotion : MonoBehaviour
     {
         var cam = Camera.main;
         rig = cam ? cam.GetComponentInParent<XROrigin>() : null;
+        body = rig ? rig.GetComponent<CharacterController>() : null;
         move = null; snap = null; smooth = null;
         if (!rig) return;
         foreach (var m in rig.GetComponentsInChildren<ContinuousMoveProvider>(true))
@@ -50,13 +53,24 @@ public sealed class VRLocomotion : MonoBehaviour
         // Stick input is paused while a menu or the inventory wheel uses the left stick.
         // Talking doesn't stop you walking (walk away to end it); only turning pauses, as the right stick picks replies.
         bool talking = ShardlightMenus.InDialogue;
-        bool busy = (ShardlightMenus.IsOpen && !talking) || (WristInventory.Instance && WristInventory.Instance.WheelOpen);
+        if (Story.MovementLocked) { handWalkTime = 0; Sprinting = false; return; }
+        bool busy = ShardlightHUD.SafetyOpen || ShardlightFail.Showing || (ShardlightMenus.IsOpen && !talking) || (WristInventory.Instance && WristInventory.Instance.WheelOpen);
         if (move.enabled == busy) move.enabled = !busy;
         if (snap && snap.enabled == talking) snap.enabled = !talking;
         if (smooth && smooth.enabled == talking) smooth.enabled = !talking;
 
         Vector2 s = busy ? Vector2.zero : stick.ReadValue<Vector2>();
         bool moving = s.sqrMagnitude > .04f;
+        // The move provider still supplies gravity. Use the rig's capsule for collisions and slopes.
+        bool walking = !busy && !moving && body && body.enabled && rig.Camera && QuestHands.Walk &&
+                       !(WristInventory.Instance && WristInventory.Instance.IsOpen);
+        handWalkTime = walking ? handWalkTime + Time.deltaTime : 0f;
+        if (handWalkTime > .12f)
+        {
+            var forward = Vector3.ProjectOnPlane(rig.Camera.transform.forward, Vector3.up);
+            if (forward.sqrMagnitude > .02f)
+                body.Move(forward.normalized * (Mathf.Min(2f, walkSpeed) * Time.deltaTime));
+        }
         if (!busy && sprintClick.WasPressedThisFrame()) sprintOn = !sprintOn;
         if (!moving) sprintOn = false;                                     // stopping ends the sprint, like L3 on a gamepad
         Sprinting = sprintOn && moving && !ShardlightHUD.Exhausted;

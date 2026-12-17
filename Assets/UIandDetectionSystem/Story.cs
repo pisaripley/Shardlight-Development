@@ -194,6 +194,9 @@ public static class Story
     // ---------------------------------------------------------------- the player
     public static Transform Player()
     {
+        var camera = Camera.main;
+        var rig = camera ? camera.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>() : null;
+        if (rig) return rig.transform;
         var tagged = GameObject.FindGameObjectWithTag("Player");
         if (tagged) { var cc = tagged.GetComponentInParent<CharacterController>(); return cc ? cc.transform : tagged.transform.root; }
         var any = Object.FindAnyObjectByType<CharacterController>();
@@ -218,6 +221,7 @@ public static class Story
     // ---------------------------------------------------------------- scripted moments
     static readonly List<Behaviour> locked = new List<Behaviour>();
     /// Pause walking/turning (head look always stays free in VR).
+    public static bool MovementLocked => locked.Count != 0;
     public static void LockMovement(bool on)
     {
         if (!on) { foreach (var b in locked) if (b) b.enabled = true; locked.Clear(); return; }

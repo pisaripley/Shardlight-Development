@@ -161,7 +161,7 @@ public sealed class WristInventory : MonoBehaviour
     }
 
     // ---------------------------------------------------------------- which item lives where
-    static string KindOf(string id, string name)
+    public static string KindOf(string id, string name)
     {
         string k = (id + " " + name).ToLowerInvariant();
         foreach (var w in new[] { "sword", "bow", "bomb", "torch", "key", "potion" }) if (k.Contains(w)) return w;
@@ -206,7 +206,7 @@ public sealed class WristInventory : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!vr || !held || heldSide < 0 || !hasHand[heldSide]) return;
+        if (!vr || !held || heldSide < 0 || !hasHand[heldSide] || ShardlightMenus.IsOpen) { bladeReady = false; return; }
         // the held item follows your hand
         if (heldKind == "bow")
         {
@@ -214,7 +214,92 @@ public sealed class WristInventory : MonoBehaviour
             held.transform.SetPositionAndRotation(handPos[heldSide], Quaternion.LookRotation(fwd, up) * Quaternion.Euler(0f, -90f, 0f));   // bow upright, arrow side forward
         }
         else held.transform.SetPositionAndRotation(handPos[heldSide], handRot[heldSide]);
+        if (heldKind == "sword") TrackBlade();
         if (heldKind == "potion" && Vector3.Distance(held.transform.position, view.transform.position) < .18f * scale) DrinkNow();   // raise it to your mouth
+    }
+
+    // Local Y matches the guard and tip of Model's sword. Sample after the tracked pose is applied.
+    const float Guard = .09f, Tip = .75f;
+    Vector3 previousGuard, previousTip, previousHead;
+    bool bladeReady;
+    float nextCut;
+
+    void TrackBlade()
+    {
+        var guard = held.transform.TransformPoint(Vector3.up * Guard);
+        var tip = held.transform.TransformPoint(Vector3.up * Tip);
+        var eye = view.transform.position;
+        var translation = eye - previousHead;
+        float travel = Mathf.Max((guard - previousGuard - translation).magnitude,
+                                 (tip - previousTip - translation).magnitude);
+        // Reject locomotion, teleports, tracking jumps and snap turns.
+        if (bladeReady && Time.deltaTime > 0 && Time.time >= nextCut &&
+            translation.magnitude < .4f && travel < .55f && travel > 1.35f * scale * Time.deltaTime &&
+            Vector3.Angle(previousTip - previousGuard, tip - guard) < 40f)
+        {
+            foreach (var soldier in IronSoldier.Active)
+            {
+                if (!SweptBlade(soldier.Body, previousGuard, previousTip, guard, tip, out var contact)) continue;
+                nextCut = Time.time + .38f;
+                Damageable.Hit(soldier.Body, DamageOf("sword"));
+                ShardSfx.Hit("sword", soldier.Body, contact);
+                if (!isHand[heldSide]) Buzz(heldSide, .55f, .065f);
+                break;
+            }
+        }
+        previousGuard = guard;
+        previousTip = tip;
+        previousHead = eye;
+        bladeReady = true;
+    }
+
+    internal static bool SweptBlade(Collider body, Vector3 oldBase, Vector3 oldTip,
+                                    Vector3 guard, Vector3 tip, out Vector3 contact)
+    {
+        // Sweep five points so a wrist rotation can connect even with a stationary grip.
+        for (int i = 4; i >= 0; --i)
+        {
+            var a = Vector3.Lerp(oldBase, oldTip, i * .25f);
+            var b = Vector3.Lerp(guard, tip, i * .25f);
+            if ((body.ClosestPoint(b) - b).sqrMagnitude <= .025f * .025f)
+            { contact = b; return true; }
+            if (body.Raycast(new Ray(a, b - a), out var hit, Vector3.Distance(a, b)))
+            { contact = hit.point; return true; }
+        }
+        contact = default;
+        return false;
+    }
+
+    // Intercept the incoming blow with a blade held across the attacker's line to the chest.
+    public static bool BlockIronStrike(IronSoldier attacker)
+    {
+        var inv = Instance;
+        if (ShardlightMenus.IsOpen || !inv || !inv.vr || !inv.held || inv.heldKind != "sword" || !inv.bladeReady ||
+            inv.heldSide < 0 || !inv.hasHand[inv.heldSide] || !inv.view) return false;
+        var eye = inv.view.transform.position;
+        var direction = Vector3.ProjectOnPlane(attacker.transform.position - eye, Vector3.up).normalized;
+        var sword = inv.held.transform;
+        if (!GuardsAgainst(eye, direction, sword.TransformPoint(Vector3.up * Guard),
+                           sword.TransformPoint(Vector3.up * Tip), inv.scale, out var point)) return false;
+        if (!inv.isHand[inv.heldSide]) Buzz(inv.heldSide, .85f, .12f);
+        ShardSfx.Hit("sword", attacker.Body, point);
+        return true;
+    }
+
+    internal static bool GuardsAgainst(Vector3 eye, Vector3 direction, Vector3 guard, Vector3 tip,
+                                        float trackingScale, out Vector3 point)
+    {
+        point = default;
+        if (Mathf.Abs(Vector3.Dot((tip - guard).normalized, direction)) > .7f) return false;
+        for (int i = 0; i <= 6; i++)
+        {
+            point = Vector3.Lerp(guard, tip, i / 6f);
+            var offset = (point - eye) / trackingScale;
+            float depth = Vector3.Dot(offset, direction);
+            if (depth > .2f && depth < 1.15f && offset.y > -.52f && offset.y < .15f &&
+                Mathf.Abs(Vector3.Dot(offset, Vector3.Cross(Vector3.up, direction))) < .23f) return true;
+        }
+        return false;
     }
 
     void AnnounceNewItems()   // VR: tell the player where a new item went
@@ -229,6 +314,16 @@ public sealed class WristInventory : MonoBehaviour
     }
 
     // ---------------------------------------------------------------- VR
+    readonly float[] drawHold = new float[2];
+    bool handSword, explainedSword;
+    float lostSwordTime, openTime;
+
+    internal static bool InDrawZone(Vector3 palmFromHead)
+    {
+        return palmFromHead.z > .27f && palmFromHead.z < .8f &&
+               palmFromHead.y > -.55f && palmFromHead.y < .08f && Mathf.Abs(palmFromHead.x) < .55f;
+    }
+
     void UpdateVR()
     {
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
@@ -236,7 +331,19 @@ public sealed class WristInventory : MonoBehaviour
         for (int side = 0; side < 2; side++)
         {
             hasHand[side] = HandNow(side, out var p, out var rot, out var aim, out bool grip, out bool pinch);
-            if (!hasHand[side]) { gripping[side] = inReach[side] = pinching[side] = false; if (heldSide == side) Release(side); continue; }
+            // Never substitute a stale controller pose or throw a sword when the Quest loses a fist.
+            if (handSword && held && heldSide == side && (!hasHand[side] || !isHand[side]))
+            {
+                hasHand[side] = false;
+                bladeReady = false;
+                openTime = 0;
+                lostSwordTime += dt;
+                if (lostSwordTime >= .45f) PutAway();
+                continue;
+            }
+            if (!hasHand[side]) { drawHold[side] = 0; gripping[side] = inReach[side] = pinching[side] = false; if (heldSide == side) Release(side); continue; }
+            if (isHand[side] && (side == 0 ? QuestHands.Walk : QuestHands.HoldingSelect))
+                grip = false; // middle-finger pinches are never a holster grab
             int k = trailAt[side] = (trailAt[side] + 1) % 8; trail[side, k] = p; trailT[side, k] = Time.time;   // recent hand positions, for throws
             bool pinchDown = pinch && !pinching[side], pinchUp = !pinch && pinching[side]; pinching[side] = pinch;
             handPos[side] = p; handRot[side] = rot; bowAim[side] = aim;
@@ -247,6 +354,29 @@ public sealed class WristInventory : MonoBehaviour
             if (close && !inReach[side]) Buzz(side, .2f, .03f);   // a small tick when your hand finds a holster
             inReach[side] = close;
 
+            if (ShardArmy.Running && isHand[side] && !explainedSword && !held)
+            {
+                explainedSword = true;
+                ShardlightHUD.ShowHint("Hold a fist in front to draw. Swing to hit. Hold the blade across your chest to block.", 6f);
+            }
+            if (heldSide == side && handSword && held)
+            {
+                lostSwordTime = 0;
+                openTime = grip ? 0 : openTime + dt;
+                if (openTime >= .18f) PutAway();
+                continue;
+            }
+            // Leave the hip holsters and pinch gestures alone. Either tracked hand can draw in view.
+            bool summon = ShardArmy.Running && !held && isHand[side] && grip && !close &&
+                          InDrawZone(Quaternion.Inverse(bodyRot) * (p - head) / scale);
+            drawHold[side] = summon ? drawHold[side] + dt : 0;
+            if (drawHold[side] >= .3f)
+            {
+                drawHold[side] = 0;
+                int swordSlot = SlotOf("sword");
+                if (swordSlot >= 0 && holsters[swordSlot].kind == "sword") Draw(swordSlot, side);
+                continue;
+            }
             if (heldSide == side) { if (up) Release(side); else if (heldKind == "potion" || heldKind == "bow" || heldKind == "bomb") TriggerUse(side); continue; }
             if (drawing && drawSide == side) { if (drawPinch ? pinchUp : up) FireDraw(); else PullString(p); continue; }
             bool nearBow = held && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
@@ -360,16 +490,17 @@ public sealed class WristInventory : MonoBehaviour
             var h = side == 0 ? sys.leftHand : sys.rightHand;
             if (!sys.running || !h.isTracked) continue;
             if (!J(h, XRHandJointID.Palm, out var palm) || !J(h, XRHandJointID.Wrist, out var w) || !J(h, XRHandJointID.MiddleProximal, out var mp) ||
-                !J(h, XRHandJointID.IndexProximal, out var ip) || !J(h, XRHandJointID.LittleProximal, out var lp) || !J(h, XRHandJointID.ThumbTip, out var tt) ||
-                !J(h, XRHandJointID.IndexTip, out var it) || !J(h, XRHandJointID.MiddleTip, out var mt) || !J(h, XRHandJointID.RingTip, out var rt)) continue;
+                !J(h, XRHandJointID.IndexProximal, out var ip) || !J(h, XRHandJointID.LittleProximal, out var lp) ||
+                !J(h, XRHandJointID.MiddleTip, out var mt) || !J(h, XRHandJointID.RingTip, out var rt)) continue;
             pos = space.TransformPoint(palm);
             Vector3 along = space.TransformDirection(mp - w).normalized, thumbSide = space.TransformDirection(ip - lp).normalized;
             itemRot = Quaternion.LookRotation(Vector3.ProjectOnPlane(along, thumbSide), thumbSide);   // held things stick out of the thumb side of your fist
             aim = side == 0 ? Vector3.Cross(along, Vector3.up) : Vector3.Cross(Vector3.up, along);
             if (aim.sqrMagnitude < .01f) aim = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
             aim.Normalize();
-            float gap = Vector3.Distance(tt, it), fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
-            pinch = gap < (pinching[side] ? pinchRelease : pinchStart);
+            float fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
+            pinch = J(h, XRHandJointID.ThumbTip, out var tt) && J(h, XRHandJointID.IndexTip, out var it) &&
+                    Vector3.Distance(tt, it) < (pinching[side] ? pinchRelease : pinchStart);
             grip = fist < (gripping[side] ? .08f : .06f);                                       // make a fist to grab from a holster
             isHand[side] = true;
             return true;
@@ -410,7 +541,15 @@ public sealed class WristInventory : MonoBehaviour
         held = Model(item.id, item.name); heldId = item.id; heldKind = kind; heldSide = side; heldSlot = slot;
         var rb = held.AddComponent<Rigidbody>(); rb.isKinematic = true;
         foreach (var c in held.GetComponentsInChildren<Collider>()) { c.isTrigger = false; IgnorePlayer(c); }
-        if (kind == "sword" || kind == "torch") held.AddComponent<ItemHit>().damage = DamageOf(kind);   // swing it into things
+        handSword = kind == "sword" && isHand[side] && ShardArmy.Running;
+        openTime = lostSwordTime = 0;
+        bladeReady = false;
+        if (kind == "sword" || kind == "torch")
+        {
+            var hit = held.AddComponent<ItemHit>();
+            hit.damage = DamageOf(kind);
+            hit.trackedSword = kind == "sword";
+        }
         if (kind == "bow") bowString = held.transform.Find("String");
         Inventory.Select(Inventory.Items.IndexOf(item));
         Buzz(side, .6f, .08f); ShardlightHUD.PlayChime(7);
@@ -423,6 +562,7 @@ public sealed class WristInventory : MonoBehaviour
         var go = held; string id = heldId, kind = heldKind; int slot = heldSlot;
         held = null; heldId = heldKind = null; heldSide = heldSlot = -1;
         if (isHand[side] && AtHolster(go, slot)) { Destroy(go); Buzz(side, .4f, .05f); ShardlightHUD.PlayChime(7); return; }
+        if (go.TryGetComponent<ItemHit>(out var hit)) hit.trackedSword = false;
         var rb = go.GetComponent<Rigidbody>(); rb.isKinematic = false; rb.linearVelocity = ThrowVelocity(side) * throwBoost;
         if (kind == "bomb") { bombs = Mathf.Max(0, bombs - 1); StartCoroutine(Fuse(go)); return; }   // thrown: the fuse is lit
         var grab = go.AddComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();   // pick it back up like any object...
@@ -595,7 +735,7 @@ public sealed class WristInventory : MonoBehaviour
         held.transform.localRotation = Quaternion.Euler(60f, -15f, 0f);
         ShardlightHUD.PlayChime(7);
     }
-    void PutAway() { EndDraw(); if (held) Destroy(held); held = null; heldId = heldKind = null; heldSide = heldSlot = -1; busy = false; }
+    void PutAway() { handSword = bladeReady = false; EndDraw(); if (held) Destroy(held); held = null; heldId = heldKind = null; heldSide = heldSlot = -1; busy = false; }
     void Hotbar()
     {
         if (!barFade) return;

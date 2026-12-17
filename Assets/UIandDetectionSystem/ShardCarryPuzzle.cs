@@ -44,6 +44,7 @@ public class ShardCarryPuzzle : MonoBehaviour
         if (Project.Forest.PlayerRuntimeMode.VRActive)
         {
             var grab = o.AddComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
+            o.AddComponent<Carryable>().allowHandCarry = true;
             grab.throwOnDetach = false; grab.useDynamicAttach = true;
         }
         else o.AddComponent<Carryable>();
@@ -68,10 +69,15 @@ public class ShardCarryPuzzle : MonoBehaviour
         if (cam && !hinted && Flat(cam.transform.position - transform.position) < 6f)
         {
             hinted = true;
-            ShardlightHUD.ShowHint(Project.Forest.PlayerRuntimeMode.VRActive ? "Grab the glowing {orb} with the grip button and carry it to the empty {bowl}." : introHint, 6f);
+            ShardlightHUD.ShowHint(Project.Forest.PlayerRuntimeMode.VRActive ? "Look at the {orb} and pinch right thumb + middle, or grab it. Walk to the empty {bowl}." : introHint, 6f);
         }
         if (bowlGlow) SetColor(bowlGlow, Color.Lerp(new Color(.12f, .25f, .4f), new Color(.35f, .65f, 1f), .5f + .5f * Mathf.Sin(Time.time * 2.5f)));   // "put it here"
-        if (Vector3.Distance(orb.position, bowl.position + Vector3.up * 1.15f) < snapRadius) { Seat(true); return; }
+        bool carried = orb.TryGetComponent<Carryable>(out var carry) && carry.allowHandCarry && carry.Held;
+        if ((carried && Flat(orb.position - bowl.position) < snapRadius) ||
+            Vector3.Distance(orb.position, bowl.position + Vector3.up * 1.15f) < snapRadius) { Seat(true); return; }
+        if (!carried && cam && Flat(orb.position - cam.transform.position) > 10f &&
+            Flat(orb.position - home) > 2f && !rb.isKinematic && rb.linearVelocity.sqrMagnitude < .05f)
+            orb.position = home;
         if (orb.position.y < transform.position.y - 6f) { rb.linearVelocity = Vector3.zero; orb.position = home; }   // fell off the world: back on its pedestal
     }
 

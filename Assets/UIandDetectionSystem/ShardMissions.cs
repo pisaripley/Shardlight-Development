@@ -94,10 +94,43 @@ public class ShardMissions : MonoBehaviour
         var go = new GameObject("Missions"); SceneManager.MoveGameObjectToScene(go, s); go.AddComponent<ShardMissions>();
     }
 
+#if UNITY_EDITOR
+    // One-shot playtest from the open Mountain Pass scene. No story flags or saved progress changed to skip m1.
+    const string TestArmyKey = "Shardlight.TestIronArmy";
+    [UnityEditor.MenuItem("Tools/Shardlight/Test Iron Army %&F8")]
+    static void TestArmy()
+    {
+        if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode ||
+            SceneManager.GetActiveScene().name != "Mountain Pass")
+        {
+            Debug.LogWarning("Open Mountain Pass in Edit mode first.");
+            return;
+        }
+        UnityEditor.SessionState.SetBool(TestArmyKey, true);
+        UnityEditor.EditorApplication.EnterPlaymode();
+    }
+
+    IEnumerator PauseAtWave()
+    {
+        yield return new WaitUntil(() => IronSoldier.Active.Count > 0);
+        yield return new WaitForSeconds(4f);
+        UnityEditor.EditorApplication.isPaused = true;
+    }
+#endif
+
     IEnumerator Start()
     {
         yield return new WaitForSeconds(2f);                       // let the HUD build and the level fade in
         string chapter = Story.Home(gameObject.scene.name);
+#if UNITY_EDITOR
+        if (chapter == "Mountain Pass" && UnityEditor.SessionState.GetBool(TestArmyKey, false))
+        {
+            UnityEditor.SessionState.EraseBool(TestArmyKey);
+            Active = All.First(x => x.id == "m2");
+            StepIndex = 0;
+            StartCoroutine(PauseAtWave());
+        }
+#endif
         if (Active != null) { yield return Run(Active, StepIndex, false); }
         while (true)
         {
@@ -158,7 +191,7 @@ public class ShardMissions : MonoBehaviour
         if (cam)
         {
             var pos = cam.transform.position; pos.y = 0f;
-            if (hasLast) { float d = Vector3.Distance(pos, lastPos); if (d < 2f) explored += d; }
+            if (hasLast) { float d = Vector3.Distance(pos, lastPos); if (d < 2f || (Project.Forest.PlayerRuntimeMode.VRActive && d <= 12f && !ShardlightFail.Showing && !ShardlightMenus.IsOpen)) explored += d; }
             lastPos = pos; hasLast = true;
         }
         if (!ShardlightFail.Showing && !ShardlightMenus.IsOpen) freeTime += Time.deltaTime;

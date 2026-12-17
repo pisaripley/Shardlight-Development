@@ -55,5 +55,5 @@ public class ShardlightContextHints : MonoBehaviour
         }
     }
 
-    static string Button(string action, bool vr) => vr ? "{Trigger}" : "{" + ShardlightKeys.Name(action) + "}";
+    static string Button(string action, bool vr) => vr ? (QuestHands.Tracked ? "{Right middle pinch}" : "{Trigger}") : "{" + ShardlightKeys.Name(action) + "}";
 }

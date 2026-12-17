@@ -30604,7 +30604,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 272282862}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 272282866}
@@ -42722,7 +42722,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 366388085}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 366388089}
@@ -50610,7 +50610,7 @@ GameObject:
   - component: {fileID: 431494609}
   m_Layer: 2
   m_Name: Forest Player (XR + WASD)
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -71602,7 +71602,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 605473063}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 605473067}
@@ -129264,7 +129264,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1071601226}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 1071601230}
