@@ -21,7 +21,7 @@ public class Carryable : MonoBehaviour, IInteractable
     {
         if (Project.Forest.PlayerRuntimeMode.VRActive)
         {
-            if (!allowHandCarry || !QuestHands.Select) return;
+            if (!allowHandCarry || !(QuestHands.Select || ShardlightKeys.Down("Interact"))) return;
             grab = GetComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
             if (grab && grab.isSelected) return;
             if (grab) grab.enabled = held;

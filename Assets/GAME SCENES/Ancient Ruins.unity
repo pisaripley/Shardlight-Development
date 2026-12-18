@@ -28381,8 +28381,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::NPCDialogue
   npcName: Tomas
   lines:
-  - text: Careful, traveller. The golem has walked these halls since the Keepers
-      fell, and that was long ago.
+  - text: You came through the old gate. My grandmother said a stranger once carried a light to the bowl there.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -28397,8 +28396,8 @@ MonoBehaviour:
     choices:
     - text: I was.
       goTo: 2
-    - text: How do I get past the golem?
-      goTo: 3
+    - text: What happened to the Keepers?
+      goTo: 2
     next: -2
     completeObjectiveId: 
     addObjectiveId: 
@@ -28408,8 +28407,7 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Then the shards carried you through time as well as distance. It has been
-      a hundred years since the Lightstone broke.
+  - text: A hundred years have passed since the Lightstone broke. The Keepers are gone. The shards carried you through time, back to the very same castle.
     choices: []
     next: 3
     completeObjectiveId: 
@@ -28420,8 +28418,7 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Stay out of its sight and keep low near the pillars. Your radar shows where
-      it looks.
+  - text: Three monuments remember that night. Restore the lamps, the mosaic and the channel. Each holds two notes of the song that opens the hall.
     choices: []
     next: 4
     completeObjectiveId: 
@@ -28432,8 +28429,7 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: The ruined hall is ahead. The Shard of Echo rests on what is left of the
-      throne. Take it to the beacon, and Veyra wakes.
+  - text: The throne you woke once still answers. In the hall, time runs backward and the bells are mirrored. Claim Echo and carry it to the beacon.
     choices: []
     next: -1
     completeObjectiveId: 
@@ -112598,7 +112594,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9137032837993464747, guid: 4534b9cc6330aed499be54b02abf5283, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 9137032837993464747, guid: 4534b9cc6330aed499be54b02abf5283, type: 3}
       propertyPath: m_TagString
@@ -312014,9 +312010,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LocationDoor
   leadsTo: Ruins Castle Interior
   label: Enter the ruined castle
-  requiresFlag: 
-  orMissionDone: 
-  lockedHint: The way is sealed. Solve the {rune lock} first.
+  requiresFlag: echoes:gate
+  orMissionDone: r1
+  lockedHint: The hall awaits Tomas and the three restored monuments.
   hiddenWhileLocked: 0
   endsChapterWithMission: 
   outro: 

@@ -121,6 +121,8 @@ public class ShardlightMenus : MonoBehaviour
             vrDistance = 2.4f; vrScale = .0019f;
             root.sizeDelta = new Vector2(2000, 1150); root.localScale = Vector3.one * vrScale * (Camera.main ? Mathf.Abs(Camera.main.transform.lossyScale.x) : 1f) / Mathf.Max(.001f, Mathf.Abs(transform.lossyScale.x));   // the UI object itself may be scaled (x4 in the Prologue)
             var tracked = Type.GetType("UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster, Unity.XR.Interaction.Toolkit");
+            canvas.worldCamera = Camera.main;
+            go.AddComponent<GraphicRaycaster>(); // Mouse on the same world-space menu.
             if (tracked != null) go.AddComponent(tracked);          // lets controller rays click the buttons
         }
         else
@@ -188,12 +190,12 @@ public class ShardlightMenus : MonoBehaviour
         if (footer) footer.text = FooterText();   // follows whichever device you last touched
         if (waiting != null) { CaptureKey(); return; }
         if (vr && screen != Screen.None && VrMenu()) return;
-        bool satchelOpen = !vr && wristInventory && wristInventory.IsOpen;
+        bool satchelOpen = wristInventory && wristInventory.DesktopOpen;
         bool padBack = backIn.WasPressedThisFrame() && (satchelOpen || (screen != Screen.None && screen != Screen.Main && screen != Screen.Dialogue && screen != Screen.Loading));
         if (screen == Screen.Dialogue && (handBack || pauseIn.WasPressedThisFrame() || backIn.WasPressedThisFrame())) { EndDialogue(); return; }   // Esc / Start / Menu / B: stop talking
         if (handBack || pauseIn.WasPressedThisFrame() || padBack)
         {
-            if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
+            if (satchelOpen) { wristInventory.ToggleDesktop(); return; }
             if (screen == Screen.None) Show(Screen.Pause);
             else if (screen == Screen.Keys) Show(Screen.Controls);
             else if (screen == Screen.Access) Show(Screen.Settings);
@@ -201,9 +203,9 @@ public class ShardlightMenus : MonoBehaviour
             else if (Sub(screen)) Show(back);
             else if (screen == Screen.Pause) Show(Screen.None);
         }
-        else if ((invIn.WasPressedThisFrame() || ShardlightKeys.Down("Inventory")) && !vr && wristInventory && screen == Screen.None)
+        else if ((invIn.WasPressedThisFrame() || ShardlightKeys.Down("Inventory")) && wristInventory && screen == Screen.None)
             wristInventory.ToggleDesktop();
-        else if (!vr && ShardlightKeys.Down("Controls") && (screen == Screen.None || screen == Screen.Controls))
+        else if (ShardlightKeys.Down("Controls") && (screen == Screen.None || screen == Screen.Controls))
             Show(screen == Screen.Controls ? Screen.None : Screen.Controls);   // H: controls on/off
 
         if (screen == Screen.Dialogue) { Dialogue(); return; }
@@ -243,6 +245,7 @@ public class ShardlightMenus : MonoBehaviour
 
     // VR: thumbstick up/down moves between options, A chooses (the laser and trigger work too).
     // If you turn away from an open menu, it glides back in front of you.
+    bool keyboardSelection;
     bool VrMenu()
     {
         if (navStick == null)
@@ -260,7 +263,8 @@ public class ShardlightMenus : MonoBehaviour
             int at = items.FindIndex(x => x.b.gameObject == EventSystem.current.currentSelectedGameObject);
             // Gaze targets the actual world-space button. Do not confirm a stale selection.
             int lookedAt = -1;
-            if (QuestHands.Tracked && Camera.main)
+            if (QuestHands.Select || Mathf.Abs(y) > .7f) keyboardSelection = false;
+            if (!keyboardSelection && QuestHands.Tracked && Camera.main)
             {
                 var cam = Camera.main.transform;
                 var ray = new Ray(cam.position, cam.forward);
@@ -276,6 +280,25 @@ public class ShardlightMenus : MonoBehaviour
                         if (at != i) EventSystem.current.SetSelectedGameObject(button.gameObject);
                         break;
                     }
+                }
+            }
+            var keys = Keyboard.current;
+            if (keys != null)
+            {
+                bool previous = keys.upArrowKey.wasPressedThisFrame || keys.leftArrowKey.wasPressedThisFrame;
+                bool nextKey = keys.downArrowKey.wasPressedThisFrame || keys.rightArrowKey.wasPressedThisFrame;
+                if (previous || nextKey)
+                {
+                    keyboardSelection = true;
+                    int index = at < 0 ? 0 : (at + (previous ? -1 : 1) + items.Count) % items.Count;
+                    EventSystem.current.SetSelectedGameObject(items[index].b.gameObject);
+                    return true;
+                }
+                if (keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame)
+                {
+                    var button = items[at < 0 ? 0 : at].b;
+                    if (button.isActiveAndEnabled && button.IsInteractable()) button.onClick.Invoke();
+                    return true;
                 }
             }
             if (Mathf.Abs(y) > .7f && !stickHeld)
@@ -302,6 +325,7 @@ public class ShardlightMenus : MonoBehaviour
     void Show(Screen s)
     {
         if (Sub(s)) back = Sub(screen) ? back : screen;
+        keyboardSelection = false;
         screen = s;
         if (s == Screen.Main || s == Screen.Loading) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Main);   // menu music (Resources/Music)
         else if (s == Screen.Pause) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Pause);                    // same tune, softer and muffled
@@ -598,7 +622,7 @@ public class ShardlightMenus : MonoBehaviour
         typed += Time.unscaledDeltaTime * 45f;                                 // typewriter
         dlgText.maxVisibleCharacters = Mathf.Min(l.text.Length, (int)typed);
         bool hasChoices = l.choices != null && l.choices.Length > 0;
-        if (!vr && (interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact")) && (!hasChoices || dlgText.maxVisibleCharacters < l.text.Length)) Advance();
+        if (((!vr && interactIn.WasPressedThisFrame()) || ShardlightKeys.Down("Interact")) && (!hasChoices || dlgText.maxVisibleCharacters < l.text.Length)) Advance();
         var kb = Keyboard.current;
         if (hasChoices && kb != null)
             for (int c = 0; c < l.choices.Length && c < 3; c++)

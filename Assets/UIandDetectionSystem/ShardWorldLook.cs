@@ -56,15 +56,17 @@ public class ShardWorldLook : MonoBehaviour
             saturation = 6f, contrast = 12f, temperature = -6f, splitShadows = C(70, 90, 150), splitHighlights = C(255, 190, 130), splitBalance = -20f,
             fireflies = 70, motes = 0,
         },
-        // Chapter 2: the Forest of Echoes. Morning sun through leaves: gold light, green bounce, soft haze, pollen.
+        // Whispering Wilds. Violet canopy, turquoise mist and warm fireflies.
         ["Forest"] = new Look
         {
-            startTime = .3f,
-            sunDay = C(255, 236, 196), sunIntensity = 1.25f,
-            ambSky = C(150, 186, 200), ambEquator = C(120, 150, 100), ambGround = C(60, 72, 40),
-            fog = C(176, 200, 170), fogDensity = .018f, skyTint = C(120, 150, 170), ground = C(70, 80, 60),
-            saturation = 14f, contrast = 10f, temperature = 6f, tint = -4f, splitShadows = C(80, 120, 120), splitHighlights = C(255, 230, 170),
-            pollen = 160, fireflies = 90, moteColor = C(255, 245, 190),
+            startTime = .34f,
+            sunDay = C(235, 195, 255), sunDusk = C(211, 132, 218), sunIntensity = 1.05f,
+            ambSky = C(148, 119, 192), ambEquator = C(86, 151, 151), ambGround = C(59, 51, 87),
+            fog = C(47, 121, 127), nightFog = C(28, 66, 86), fogDensity = .032f,
+            skyTint = C(101, 52, 156), ground = C(49, 55, 85), skyExposure = .87f,
+            saturation = 12f, contrast = 9f, temperature = -4f, tint = 4f,
+            splitShadows = C(86, 92, 144), splitHighlights = C(242, 196, 175),
+            pollen = 90, fireflies = 140, moteColor = C(255, 226, 143),
         },
         // Chapter 4: the Ancient Ruins. Hazy late afternoon: honeyed light on old stone, dust hanging in the air.
         ["Ancient Ruins"] = new Look

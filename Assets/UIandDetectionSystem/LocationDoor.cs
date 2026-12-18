@@ -84,7 +84,7 @@ public class LocationDoor : MonoBehaviour
         if (hiddenWhileLocked && locked) return;
         if (beamMat) { var bc = Locked ? new Color(.45f, .45f, .5f) : Blue; bc.a = (Locked ? .08f : .22f) + .1f * p; beamMat.color = bc; if (beamMat.HasProperty("_BaseColor")) beamMat.SetColor("_BaseColor", bc); }
         var cam = Camera.main;
-        if (cam && Vector3.Distance(cam.transform.position, transform.position) < 4f) ShardlightHUD.SetContext(Locked ? "Sealed by the rune lock" : label);
+        if (cam && Vector3.Distance(cam.transform.position, transform.position) < 4f) ShardlightHUD.SetContext(Locked ? (requiresFlag == "echoes:gate" ? "Hall sealed by the three monuments" : "Sealed by the rune lock") : label);
     }
 
     void OnTriggerEnter(Collider other)

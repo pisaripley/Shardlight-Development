@@ -72,6 +72,7 @@ public sealed class WristInventory : MonoBehaviour
     /// What you're holding right now ("sword", "bow", "bomb", "potion"...), or null. Used by the HUD reticle.
     public static string HeldKind => Instance && Instance.held ? Instance.heldKind : null;
     /// True while the desktop hotbar is pinned open, or while you're pulling the bow string in VR (pauses teleport aiming).
+    public bool DesktopOpen => desktopOpen;
     public bool IsOpen => desktopOpen || drawing || wheelOpen;
     /// True while the VR controller item wheel is up (the left stick picks items instead of walking).
     public bool WheelOpen => wheelOpen;
@@ -126,7 +127,7 @@ public sealed class WristInventory : MonoBehaviour
         foreach (var it in Inventory.Items) known.Add(it.id);
         Build();
         wheel = new InputAction("Inventory wheel", InputActionType.PassThrough, "<Mouse>/scroll/y");
-        wheel.performed += c => { float d = c.ReadValue<float>(); if (!vr && !ShardlightMenus.IsOpen && Mathf.Abs(d) > .01f) queuedScroll += d > 0 ? -1 : 1; };
+        wheel.performed += c => { float d = c.ReadValue<float>(); if (!ShardlightMenus.IsOpen && Mathf.Abs(d) > .01f) queuedScroll += d > 0 ? -1 : 1; };
         wheel.Enable();
         gripL = Button("<XRController>{LeftHand}/{GripButton}", "<XRController>{LeftHand}/gripPressed");
         gripR = Button("<XRController>{RightHand}/{GripButton}", "<XRController>{RightHand}/gripPressed");
@@ -156,7 +157,7 @@ public sealed class WristInventory : MonoBehaviour
 
     public void ToggleDesktop()
     {
-        if (Project.Forest.PlayerRuntimeMode.VRActive || ShardlightMenus.IsOpen) return;
+        if (ShardlightMenus.IsOpen) return;
         desktopOpen = !desktopOpen;
     }
 
@@ -190,11 +191,13 @@ public sealed class WristInventory : MonoBehaviour
         {
             PutAway(); Destroy(ui.gameObject); vr = Project.Forest.PlayerRuntimeMode.VRActive; desktopOpen = false; Build(); return;
         }
-        if (ShardlightMenus.IsOpen || !view) { ShardlightHUD.Aiming = false; desktopOpen = false; CloseWheel(); reaching = false; ShowMarkers(false); if (barFade) barFade.alpha = 0f; return; }
+        if (ShardlightMenus.IsOpen || !view) { wasLocked = false; ShardlightHUD.Aiming = false; desktopOpen = false; CloseWheel(); reaching = false; ShowMarkers(false); if (barFade) barFade.alpha = 0f; return; }
 
         AnnounceNewItems();
         ReturnLooseItems();
-        if (vr) UpdateVR(); else UpdateDesktop();
+        if (vr) UpdateVR();
+        if (!vr || (!wheelOpen && !drawing && !ShardlightHUD.SafetyOpen && !ShardlightFail.Showing))
+            UpdateDesktop();
 
         ShardlightHUD.HeldItem = held ? heldKind : null;
         string ammo = held && (heldKind == "bow" || heldKind == "bomb") ? heldKind : null;   // ammo counter, top right
@@ -379,7 +382,7 @@ public sealed class WristInventory : MonoBehaviour
             }
             if (heldSide == side) { if (up) Release(side); else if (heldKind == "potion" || heldKind == "bow" || heldKind == "bomb") TriggerUse(side); continue; }
             if (drawing && drawSide == side) { if (drawPinch ? pinchUp : up) FireDraw(); else PullString(p); continue; }
-            bool nearBow = held && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
+            bool nearBow = held && heldSide >= 0 && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
             if (nearBow && (down || pinchDown)) { StartDraw(side, !down); continue; }   // the other hand grabs the string (grip, fist or pinch)
             if (!down) continue;
             if (close) Draw(slot, side);
@@ -704,6 +707,13 @@ public sealed class WristInventory : MonoBehaviour
             }
         }
         if (ShardlightKeys.Down("Hold item")) { if (held) PutAway(); else TakeOut(); showUntil = Time.unscaledTime + 2f; }   // F / Triangle
+        if (vr && heldSide >= 0)
+        {
+            // A tracked weapon belongs to the hand until released or replaced via a hotkey.
+            aiming = ShardlightHUD.Aiming = false;
+            Hotbar();
+            return;
+        }
         bool locked = Cursor.lockState == CursorLockMode.Locked;               // (the click that locks the cursor isn't a use)
         if ((locked && wasLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) || (pad != null && pad.rightTrigger.wasPressedThisFrame)) Use();   // click / R2
         bool aimHeld = (locked && Mouse.current != null && Mouse.current.rightButton.isPressed) || (pad != null && pad.leftTrigger.isPressed);                           // right mouse / L2
@@ -739,6 +749,13 @@ public sealed class WristInventory : MonoBehaviour
     void Hotbar()
     {
         if (!barFade) return;
+        if (vr)
+        {
+            if (!desktopOpen && Time.unscaledTime >= showUntil && barFade.alpha <= 0f) return;
+            var bar = barFade.transform;
+            bar.SetPositionAndRotation(view.transform.TransformPoint(0, -.32f, .85f), view.transform.rotation);
+            bar.localScale = Vector3.one * (.00085f * scale / Mathf.Max(.0001f, ui.lossyScale.x));
+        }
         barFade.alpha = Mathf.MoveTowards(barFade.alpha, desktopOpen || Time.unscaledTime < showUntil ? 1f : 0f, Time.unscaledDeltaTime * 4f);
         for (int i = 0; i < cells.Count; i++)
         {
@@ -792,20 +809,29 @@ public sealed class WristInventory : MonoBehaviour
             wheelName = Text(wheelRoot, Vector2.zero, new Vector2(180, 60), 18, gold); wheelName.characterSpacing = 3;
             wheelRoot.gameObject.SetActive(false);
         }
-        else      // hotbar at the bottom of the screen
+        // Keep desktop shortcuts available while the XR hand UI remains active.
         {
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var sc = ui.gameObject.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = .5f;
-            barFade = ui.gameObject.AddComponent<CanvasGroup>(); barFade.alpha = 0f;
+            RectTransform bar = ui;
+            if (vr)
+            {
+                bar = Rect("Keyboard hotbar", ui, Vector2.zero, new Vector2(900, 120));
+            }
+            else
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                var sc = ui.gameObject.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = .5f;
+            }
+            barFade = bar.gameObject.AddComponent<CanvasGroup>(); barFade.alpha = 0f;
+            if (vr) barFade.blocksRaycasts = false;
             int n = Mathf.Min(9, holsters.Count);
             for (int i = 0; i < n; i++)
             {
-                var cell = Rect("Slot " + (i + 1), ui, new Vector2((i - (n - 1) / 2f) * 96f, -470), new Vector2(84, 84));
+                var cell = Rect("Slot " + (i + 1), bar, new Vector2((i - (n - 1) / 2f) * 96f, vr ? 0 : -470), new Vector2(84, 84));
                 cells.Add(Image(cell, dark));
                 var icon = Image(Rect("Icon", cell, new Vector2(0, 2), new Vector2(60, 60)), Color.white); icon.preserveAspect = true;
                 var num = Text(cell, new Vector2(-30, 30), new Vector2(24, 24), 16, gold); num.text = (i + 1).ToString();
             }
-            barName = Text(ui, new Vector2(0, -402), new Vector2(900, 30), 18, gold); barName.characterSpacing = 4;
+            barName = Text(bar, new Vector2(0, vr ? 68 : -402), new Vector2(900, 30), 18, gold); barName.characterSpacing = 4;
         }
     }
     static Sprite Ring()   // a thin soft circle

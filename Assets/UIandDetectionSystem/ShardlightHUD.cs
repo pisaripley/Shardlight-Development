@@ -669,7 +669,9 @@ public class ShardlightHUD : MonoBehaviour
             fistsTime = fl && fr ? fistsTime + dt : 0f;
             // always-available way through (hands not tracked, or an older player script): hold A for 1.5 s
             if (skipIn == null) { skipIn = new UnityEngine.InputSystem.InputAction("Safety OK", UnityEngine.InputSystem.InputActionType.Button, "<XRController>{RightHand}/primaryButton"); skipIn.Enable(); }
-            skipTime = (skipIn.IsPressed() || QuestHands.HoldingSelect) ? skipTime + dt : 0f;
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)) entered = true;
+            skipTime = entered ? 1.5f : (skipIn.IsPressed() || QuestHands.HoldingSelect) ? skipTime + dt : 0f;
             progress = Mathf.Max(Mathf.Max(poseTime / Mathf.Max(.1f, poseHold), fistsTime / 3f), skipTime / 1.5f);
         }
         float target = progress > 0f ? .45f + .55f * Mathf.Clamp01(progress) : raised;

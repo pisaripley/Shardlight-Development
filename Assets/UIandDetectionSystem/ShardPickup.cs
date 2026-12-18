@@ -15,6 +15,12 @@ public class ShardPickup : MonoBehaviour
     public UnityEvent onCollected;
     Vector3 start;
 
+    internal void PlaceInForest(Vector3 position)
+    {
+        transform.position = position;
+        start = transform.localPosition;
+    }
+
     void Awake()
     {
         start = transform.localPosition;
