@@ -24,7 +24,33 @@ public static class Story
     public const int Slots = 3;
     public static int Slot { get => Mathf.Clamp(PlayerPrefs.GetInt("story.slot", 1), 1, Slots); set { PlayerPrefs.SetInt("story.slot", Mathf.Clamp(value, 1, Slots)); PlayerPrefs.Save(); } }
     static string Prefix(int slot) => slot <= 1 ? "story." : "story.s" + slot + ".";
+#if UNITY_EDITOR
+    // Direct Forest and Ancient Ruins playtests get a separate scratch save. A scene reload during
+    // the same run keeps it, while returning to the menu restores normal slots.
+    const string PuzzlePreview = "editor.forestPreview.";
+    static bool preview;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void BeginPreview()
+    {
+        SceneManager.sceneLoaded -= EndPreviewAtMenu;
+        string scene = SceneManager.GetActiveScene().name;
+        preview = scene == "Forest" || scene == "Ancient Ruins";
+        if (!preview) return;
+        SceneManager.sceneLoaded += EndPreviewAtMenu;
+        ClearKeys(PuzzlePreview);
+        ShardMissions.ResetRun();
+    }
+
+    static void EndPreviewAtMenu(Scene scene, LoadSceneMode mode)
+    {
+        if (scene.name != MainMenuScene) return;
+        preview = false;
+        SceneManager.sceneLoaded -= EndPreviewAtMenu;
+    }
+    static string K => preview ? PuzzlePreview : Prefix(Slot);
+#else
     static string K => Prefix(Slot);
+#endif
     public static bool SlotUsed(int slot) => PlayerPrefs.HasKey(Prefix(slot) + "chapter");
     public static bool AnySave { get { for (int i = 1; i <= Slots; i++) if (SlotUsed(i)) return true; return false; } }
     public static int ShardCount(int slot) { int n = 0; foreach (var s in PlayerPrefs.GetString(Prefix(slot) + "shards", "").Split(',')) if (s.Length > 0) n++; return n; }
@@ -64,9 +90,10 @@ public static class Story
         SaveCheckpoint(at); Object.Destroy(at.gameObject);
         return true;
     }
-    public static void DeleteSlot(int slot)
+    public static void DeleteSlot(int slot) => ClearKeys(Prefix(slot));
+    static void ClearKeys(string prefix)
     {
-        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw", "time", "inv" }) PlayerPrefs.DeleteKey(Prefix(slot) + k);
+        foreach (var k in new[] { "chapter", "shards", "flags", "cp.scene", "cp.x", "cp.y", "cp.z", "cp.yaw", "time", "inv" }) PlayerPrefs.DeleteKey(prefix + k);
         PlayerPrefs.Save();
     }
 
@@ -114,6 +141,12 @@ public static class Story
     {
         if (string.IsNullOrEmpty(flag) || Has(flag)) return;
         PlayerPrefs.SetString(K + "flags", PlayerPrefs.GetString(K + "flags", "|") + flag + "|"); PlayerPrefs.Save();
+    }
+
+    public static void Unset(string flag)
+    {
+        if (string.IsNullOrEmpty(flag) || !Has(flag)) return;
+        PlayerPrefs.SetString(K + "flags", PlayerPrefs.GetString(K + "flags", "|").Replace("|" + flag + "|", "|")); PlayerPrefs.Save();
     }
 
     // ---------------------------------------------------------------- shards between chapters
@@ -188,6 +221,9 @@ public static class Story
     // ---------------------------------------------------------------- the player
     public static Transform Player()
     {
+        var camera = Camera.main;
+        var rig = camera ? camera.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>() : null;
+        if (rig) return rig.transform;
         var tagged = GameObject.FindGameObjectWithTag("Player");
         if (tagged) { var cc = tagged.GetComponentInParent<CharacterController>(); return cc ? cc.transform : tagged.transform.root; }
         var any = Object.FindAnyObjectByType<CharacterController>();
@@ -212,6 +248,7 @@ public static class Story
     // ---------------------------------------------------------------- scripted moments
     static readonly List<Behaviour> locked = new List<Behaviour>();
     /// Pause walking/turning (head look always stays free in VR).
+    public static bool MovementLocked => locked.Count != 0;
     public static void LockMovement(bool on)
     {
         if (!on) { foreach (var b in locked) if (b) b.enabled = true; locked.Clear(); return; }

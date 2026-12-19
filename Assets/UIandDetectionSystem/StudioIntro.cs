@@ -193,7 +193,7 @@ public class StudioIntro : MonoBehaviour
             UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<XRController>{RightHand}/primaryButton"); UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(skipIn, "<XRController>{RightHand}/{PrimaryButton}");
             skipIn.Enable();
         }
-        bool held = skipIn.IsPressed();
+        bool held = skipIn.IsPressed() || (UnityEngine.XR.XRSettings.isDeviceActive && QuestHands.HoldingSelect);
         skipHold = held ? skipHold + Time.unscaledDeltaTime : Mathf.Max(0f, skipHold - Time.unscaledDeltaTime * 2f);
         float f = Mathf.Clamp01(skipHold / SkipTime);
         if (skipText)
@@ -206,7 +206,7 @@ public class StudioIntro : MonoBehaviour
     }
     static string SkipLabel()
     {
-        if (UnityEngine.XR.XRSettings.isDeviceActive) return "Hold  A  to skip";
+        if (UnityEngine.XR.XRSettings.isDeviceActive) return "Hold right thumb + middle or A to skip";
         var pad = UnityEngine.InputSystem.Gamepad.current;
         var kb = UnityEngine.InputSystem.Keyboard.current;
         bool padRecent = pad != null && (kb == null || pad.lastUpdateTime >= kb.lastUpdateTime);

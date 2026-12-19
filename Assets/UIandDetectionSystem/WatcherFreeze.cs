@@ -20,7 +20,7 @@ public class WatcherFreeze : MonoBehaviour
     static void Loaded(Scene s, LoadSceneMode m)
     {
         if (System.Array.IndexOf(Levels, s.name) < 0) return;
-        foreach (var g in FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None))
+        foreach (var g in FindObjectsByType<GolemGuardAI>(FindObjectsInactive.Include, FindObjectsSortMode.None))   // inactive too: a scene can load with them switched off
             if (!g.GetComponent<WatcherFreeze>()) g.gameObject.AddComponent<WatcherFreeze>();
     }
 

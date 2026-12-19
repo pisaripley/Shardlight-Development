@@ -11,7 +11,10 @@ using UnityEngine.XR.Hands;
 
 /// Shardlight inventory. (Still called WristInventory so existing scenes and setup tools keep working.)
 ///
-/// VR - your gear lives on your body:
+/// VR controllers: hold Y (left controller, rebindable as "Inventory") to open the item wheel in front of you,
+///   tilt the left stick to an item and let go of Y to take it into your right hand. Pick the same item again to put it away.
+///   Trigger shoots the bow, throws a bomb or drinks a potion; swing swords and torches for real; squeeze and let go of grip to throw/drop.
+/// VR hand tracking (no buttons) - your gear lives on your body:
 ///   bow over your right shoulder, sword on your left hip, torch on your right hip,
 ///   bombs on the front-left of your belt, potions on the front-right, keys and runes in a chest pouch.
 ///   Reach there and squeeze GRIP (hand tracking: make a fist) to draw it. Pinch is left free for teleporting and menus.
@@ -69,7 +72,10 @@ public sealed class WristInventory : MonoBehaviour
     /// What you're holding right now ("sword", "bow", "bomb", "potion"...), or null. Used by the HUD reticle.
     public static string HeldKind => Instance && Instance.held ? Instance.heldKind : null;
     /// True while the desktop hotbar is pinned open, or while you're pulling the bow string in VR (pauses teleport aiming).
-    public bool IsOpen => desktopOpen || drawing;
+    public bool DesktopOpen => desktopOpen;
+    public bool IsOpen => desktopOpen || drawing || wheelOpen;
+    /// True while the VR controller item wheel is up (the left stick picks items instead of walking).
+    public bool WheelOpen => wheelOpen;
     public bool IsDragging => drawing;
     public string TrackingStatus { get; private set; } = "Reach to a holster and squeeze grip";
 
@@ -87,7 +93,13 @@ public sealed class WristInventory : MonoBehaviour
     readonly Vector3[] handPos = new Vector3[2], bowAim = new Vector3[2];
     readonly Quaternion[] handRot = new Quaternion[2];
     readonly List<XRHandSubsystem> handSystems = new List<XRHandSubsystem>();
-    InputAction gripL, gripR, trigL, trigR, wheel;
+    InputAction gripL, gripR, trigL, trigR, wheel, wheelButton, wheelStick;
+
+    // VR controller item wheel
+    bool wheelOpen; int wheelPick = -1;
+    RectTransform wheelRoot; TextMeshProUGUI wheelName;
+    readonly List<Image> wheelRings = new List<Image>(), wheelIcons = new List<Image>();
+    bool UsingControllers => !isHand[0] && !isHand[1];
     float TrackingScale => origin && origin.CameraFloorOffsetObject ? Mathf.Max(.001f, Mathf.Abs(origin.CameraFloorOffsetObject.transform.lossyScale.x)) : 1f;
 
     // visuals
@@ -115,16 +127,18 @@ public sealed class WristInventory : MonoBehaviour
         foreach (var it in Inventory.Items) known.Add(it.id);
         Build();
         wheel = new InputAction("Inventory wheel", InputActionType.PassThrough, "<Mouse>/scroll/y");
-        wheel.performed += c => { float d = c.ReadValue<float>(); if (!vr && !ShardlightMenus.IsOpen && Mathf.Abs(d) > .01f) queuedScroll += d > 0 ? -1 : 1; };
+        wheel.performed += c => { float d = c.ReadValue<float>(); if (!ShardlightMenus.IsOpen && Mathf.Abs(d) > .01f) queuedScroll += d > 0 ? -1 : 1; };
         wheel.Enable();
         gripL = Button("<XRController>{LeftHand}/{GripButton}", "<XRController>{LeftHand}/gripPressed");
         gripR = Button("<XRController>{RightHand}/{GripButton}", "<XRController>{RightHand}/gripPressed");
         trigL = Button("<XRController>{LeftHand}/{TriggerButton}", "<XRController>{LeftHand}/triggerPressed");
         trigR = Button("<XRController>{RightHand}/{TriggerButton}", "<XRController>{RightHand}/triggerPressed");
-        if (vr && Inventory.Items.Count > 0 && PlayerPrefs.GetInt("holsterHint", 0) == 0)
+        wheelButton = Button(ShardlightKeys.VRPath("Inventory"), ShardlightKeys.VRPath("Inventory"));
+        wheelStick = new InputAction("Inventory wheel stick", InputActionType.Value, "<XRController>{LeftHand}/{Primary2DAxis}"); wheelStick.Enable();
+        if (vr && Inventory.Items.Count > 0 && PlayerPrefs.GetInt("wheelHint", 0) == 0)
         {
-            PlayerPrefs.SetInt("holsterHint", 1);
-            ShardlightHUD.ShowHint("Your gear is on your body. Reach {beside your shoulder} or {to your hips} and squeeze grip (or make a fist) to draw. Let go there to put it back.", 6f);
+            PlayerPrefs.SetInt("wheelHint", 1);
+            ShardlightHUD.ShowHint("Hold {" + ShardlightKeys.VRName("Inventory") + "} to open your inventory, tilt the {left stick} to an item, let go to take it. (Hand tracking: reach to a holster on your body and make a fist.)", 7f);
         }
     }
     static InputAction Button(string a, string b) { var x = new InputAction(type: InputActionType.Button); x.AddBinding(a); x.AddBinding(b); x.Enable(); return x; }
@@ -143,12 +157,12 @@ public sealed class WristInventory : MonoBehaviour
 
     public void ToggleDesktop()
     {
-        if (Project.Forest.PlayerRuntimeMode.VRActive || ShardlightMenus.IsOpen) return;
+        if (ShardlightMenus.IsOpen) return;
         desktopOpen = !desktopOpen;
     }
 
     // ---------------------------------------------------------------- which item lives where
-    static string KindOf(string id, string name)
+    public static string KindOf(string id, string name)
     {
         string k = (id + " " + name).ToLowerInvariant();
         foreach (var w in new[] { "sword", "bow", "bomb", "torch", "key", "potion" }) if (k.Contains(w)) return w;
@@ -177,11 +191,13 @@ public sealed class WristInventory : MonoBehaviour
         {
             PutAway(); Destroy(ui.gameObject); vr = Project.Forest.PlayerRuntimeMode.VRActive; desktopOpen = false; Build(); return;
         }
-        if (ShardlightMenus.IsOpen || !view) { ShardlightHUD.Aiming = false; desktopOpen = false; reaching = false; ShowMarkers(false); if (barFade) barFade.alpha = 0f; return; }
+        if (ShardlightMenus.IsOpen || !view) { wasLocked = false; ShardlightHUD.Aiming = false; desktopOpen = false; CloseWheel(); reaching = false; ShowMarkers(false); if (barFade) barFade.alpha = 0f; return; }
 
         AnnounceNewItems();
         ReturnLooseItems();
-        if (vr) UpdateVR(); else UpdateDesktop();
+        if (vr) UpdateVR();
+        if (!vr || (!wheelOpen && !drawing && !ShardlightHUD.SafetyOpen && !ShardlightFail.Showing))
+            UpdateDesktop();
 
         ShardlightHUD.HeldItem = held ? heldKind : null;
         string ammo = held && (heldKind == "bow" || heldKind == "bomb") ? heldKind : null;   // ammo counter, top right
@@ -193,7 +209,7 @@ public sealed class WristInventory : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!vr || !held || heldSide < 0 || !hasHand[heldSide]) return;
+        if (!vr || !held || heldSide < 0 || !hasHand[heldSide] || ShardlightMenus.IsOpen) { bladeReady = false; return; }
         // the held item follows your hand
         if (heldKind == "bow")
         {
@@ -201,7 +217,92 @@ public sealed class WristInventory : MonoBehaviour
             held.transform.SetPositionAndRotation(handPos[heldSide], Quaternion.LookRotation(fwd, up) * Quaternion.Euler(0f, -90f, 0f));   // bow upright, arrow side forward
         }
         else held.transform.SetPositionAndRotation(handPos[heldSide], handRot[heldSide]);
+        if (heldKind == "sword") TrackBlade();
         if (heldKind == "potion" && Vector3.Distance(held.transform.position, view.transform.position) < .18f * scale) DrinkNow();   // raise it to your mouth
+    }
+
+    // Local Y matches the guard and tip of Model's sword. Sample after the tracked pose is applied.
+    const float Guard = .09f, Tip = .75f;
+    Vector3 previousGuard, previousTip, previousHead;
+    bool bladeReady;
+    float nextCut;
+
+    void TrackBlade()
+    {
+        var guard = held.transform.TransformPoint(Vector3.up * Guard);
+        var tip = held.transform.TransformPoint(Vector3.up * Tip);
+        var eye = view.transform.position;
+        var translation = eye - previousHead;
+        float travel = Mathf.Max((guard - previousGuard - translation).magnitude,
+                                 (tip - previousTip - translation).magnitude);
+        // Reject locomotion, teleports, tracking jumps and snap turns.
+        if (bladeReady && Time.deltaTime > 0 && Time.time >= nextCut &&
+            translation.magnitude < .4f && travel < .55f && travel > 1.35f * scale * Time.deltaTime &&
+            Vector3.Angle(previousTip - previousGuard, tip - guard) < 40f)
+        {
+            foreach (var soldier in IronSoldier.Active)
+            {
+                if (!SweptBlade(soldier.Body, previousGuard, previousTip, guard, tip, out var contact)) continue;
+                nextCut = Time.time + .38f;
+                Damageable.Hit(soldier.Body, DamageOf("sword"));
+                ShardSfx.Hit("sword", soldier.Body, contact);
+                if (!isHand[heldSide]) Buzz(heldSide, .55f, .065f);
+                break;
+            }
+        }
+        previousGuard = guard;
+        previousTip = tip;
+        previousHead = eye;
+        bladeReady = true;
+    }
+
+    internal static bool SweptBlade(Collider body, Vector3 oldBase, Vector3 oldTip,
+                                    Vector3 guard, Vector3 tip, out Vector3 contact)
+    {
+        // Sweep five points so a wrist rotation can connect even with a stationary grip.
+        for (int i = 4; i >= 0; --i)
+        {
+            var a = Vector3.Lerp(oldBase, oldTip, i * .25f);
+            var b = Vector3.Lerp(guard, tip, i * .25f);
+            if ((body.ClosestPoint(b) - b).sqrMagnitude <= .025f * .025f)
+            { contact = b; return true; }
+            if (body.Raycast(new Ray(a, b - a), out var hit, Vector3.Distance(a, b)))
+            { contact = hit.point; return true; }
+        }
+        contact = default;
+        return false;
+    }
+
+    // Intercept the incoming blow with a blade held across the attacker's line to the chest.
+    public static bool BlockIronStrike(IronSoldier attacker)
+    {
+        var inv = Instance;
+        if (ShardlightMenus.IsOpen || !inv || !inv.vr || !inv.held || inv.heldKind != "sword" || !inv.bladeReady ||
+            inv.heldSide < 0 || !inv.hasHand[inv.heldSide] || !inv.view) return false;
+        var eye = inv.view.transform.position;
+        var direction = Vector3.ProjectOnPlane(attacker.transform.position - eye, Vector3.up).normalized;
+        var sword = inv.held.transform;
+        if (!GuardsAgainst(eye, direction, sword.TransformPoint(Vector3.up * Guard),
+                           sword.TransformPoint(Vector3.up * Tip), inv.scale, out var point)) return false;
+        if (!inv.isHand[inv.heldSide]) Buzz(inv.heldSide, .85f, .12f);
+        ShardSfx.Hit("sword", attacker.Body, point);
+        return true;
+    }
+
+    internal static bool GuardsAgainst(Vector3 eye, Vector3 direction, Vector3 guard, Vector3 tip,
+                                        float trackingScale, out Vector3 point)
+    {
+        point = default;
+        if (Mathf.Abs(Vector3.Dot((tip - guard).normalized, direction)) > .7f) return false;
+        for (int i = 0; i <= 6; i++)
+        {
+            point = Vector3.Lerp(guard, tip, i / 6f);
+            var offset = (point - eye) / trackingScale;
+            float depth = Vector3.Dot(offset, direction);
+            if (depth > .2f && depth < 1.15f && offset.y > -.52f && offset.y < .15f &&
+                Mathf.Abs(Vector3.Dot(offset, Vector3.Cross(Vector3.up, direction))) < .23f) return true;
+        }
+        return false;
     }
 
     void AnnounceNewItems()   // VR: tell the player where a new item went
@@ -210,11 +311,22 @@ public sealed class WristInventory : MonoBehaviour
         {
             if (!known.Add(it.id) || !vr) continue;
             int s = SlotOf(KindOf(it.id, it.name)); if (s < 0) continue;
-            ShardlightHUD.ShowHint("{" + it.name + "} is " + holsters[s].where + ". Reach there and squeeze grip (or make a fist).", 4f);
+            ShardlightHUD.ShowHint(UsingControllers ? "{" + it.name + "} added. Hold " + ShardlightKeys.VRName("Inventory") + " to take it out."
+                                                    : "{" + it.name + "} is " + holsters[s].where + ". Reach there and make a fist.", 4f);
         }
     }
 
     // ---------------------------------------------------------------- VR
+    readonly float[] drawHold = new float[2];
+    bool handSword, explainedSword;
+    float lostSwordTime, openTime;
+
+    internal static bool InDrawZone(Vector3 palmFromHead)
+    {
+        return palmFromHead.z > .27f && palmFromHead.z < .8f &&
+               palmFromHead.y > -.55f && palmFromHead.y < .08f && Mathf.Abs(palmFromHead.x) < .55f;
+    }
+
     void UpdateVR()
     {
         float dt = Mathf.Max(Time.deltaTime, 1e-4f);
@@ -222,27 +334,127 @@ public sealed class WristInventory : MonoBehaviour
         for (int side = 0; side < 2; side++)
         {
             hasHand[side] = HandNow(side, out var p, out var rot, out var aim, out bool grip, out bool pinch);
-            if (!hasHand[side]) { gripping[side] = inReach[side] = pinching[side] = false; if (heldSide == side) Release(side); continue; }
+            // Never substitute a stale controller pose or throw a sword when the Quest loses a fist.
+            if (handSword && held && heldSide == side && (!hasHand[side] || !isHand[side]))
+            {
+                hasHand[side] = false;
+                bladeReady = false;
+                openTime = 0;
+                lostSwordTime += dt;
+                if (lostSwordTime >= .45f) PutAway();
+                continue;
+            }
+            if (!hasHand[side]) { drawHold[side] = 0; gripping[side] = inReach[side] = pinching[side] = false; if (heldSide == side) Release(side); continue; }
+            if (isHand[side] && (side == 0 ? QuestHands.Walk : QuestHands.HoldingSelect))
+                grip = false; // middle-finger pinches are never a holster grab
             int k = trailAt[side] = (trailAt[side] + 1) % 8; trail[side, k] = p; trailT[side, k] = Time.time;   // recent hand positions, for throws
             bool pinchDown = pinch && !pinching[side], pinchUp = !pinch && pinching[side]; pinching[side] = pinch;
             handPos[side] = p; handRot[side] = rot; bowAim[side] = aim;
             bool down = grip && !gripping[side], up = !grip && gripping[side]; gripping[side] = grip;
 
             int slot = Nearest(p, out float dist);
-            bool close = slot >= 0 && dist < reach * scale;
+            bool close = isHand[side] && slot >= 0 && dist < reach * scale;   // body holsters are for hand tracking; controllers use the item wheel
             if (close && !inReach[side]) Buzz(side, .2f, .03f);   // a small tick when your hand finds a holster
             inReach[side] = close;
 
-            if (heldSide == side) { if (up) Release(side); else if (heldKind == "potion" || heldKind == "bow") TriggerUse(side); continue; }
+            if (ShardArmy.Running && isHand[side] && !explainedSword && !held)
+            {
+                explainedSword = true;
+                ShardlightHUD.ShowHint("Hold a fist in front to draw. Swing to hit. Hold the blade across your chest to block.", 6f);
+            }
+            if (heldSide == side && handSword && held)
+            {
+                lostSwordTime = 0;
+                openTime = grip ? 0 : openTime + dt;
+                if (openTime >= .18f) PutAway();
+                continue;
+            }
+            // Leave the hip holsters and pinch gestures alone. Either tracked hand can draw in view.
+            bool summon = ShardArmy.Running && !held && isHand[side] && grip && !close &&
+                          InDrawZone(Quaternion.Inverse(bodyRot) * (p - head) / scale);
+            drawHold[side] = summon ? drawHold[side] + dt : 0;
+            if (drawHold[side] >= .3f)
+            {
+                drawHold[side] = 0;
+                int swordSlot = SlotOf("sword");
+                if (swordSlot >= 0 && holsters[swordSlot].kind == "sword") Draw(swordSlot, side);
+                continue;
+            }
+            if (heldSide == side) { if (up) Release(side); else if (heldKind == "potion" || heldKind == "bow" || heldKind == "bomb") TriggerUse(side); continue; }
             if (drawing && drawSide == side) { if (drawPinch ? pinchUp : up) FireDraw(); else PullString(p); continue; }
-            bool nearBow = held && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
+            bool nearBow = held && heldSide >= 0 && heldKind == "bow" && Vector3.Distance(p, held.transform.position) < .25f * scale;
             if (nearBow && (down || pinchDown)) { StartDraw(side, !down); continue; }   // the other hand grabs the string (grip, fist or pinch)
             if (!down) continue;
             if (close) Draw(slot, side);
         }
         reaching = inReach[0] || inReach[1];
-        TrackingStatus = held ? "Let go at the holster to put it back" : "Reach to a holster and squeeze grip";
-        Markers();
+        ItemWheel();
+        TrackingStatus = UsingControllers ? "Hold " + ShardlightKeys.VRName("Inventory") + " for your items"
+                       : held ? "Let go at the holster to put it back" : "Reach to a holster and make a fist";
+        if (UsingControllers) ShowMarkers(false); else Markers();
+    }
+
+    // ---- controllers: hold the inventory button (Y), tilt the left stick to an item, let go to take it
+    void ItemWheel()
+    {
+        if (!wheelRoot) return;
+        bool controller = UsingControllers && (hasHand[0] || hasHand[1]);
+        if (!wheelOpen)
+        {
+            if (!controller || drawing || !wheelButton.WasPressedThisFrame()) return;
+            if (Inventory.Items.Count == 0) { ShardlightHUD.ShowHint("Your inventory is empty.", 1.5f); return; }
+            wheelOpen = true; wheelPick = -1;
+            var flat = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up); if (flat.sqrMagnitude < .01f) flat = bodyRot * Vector3.forward;
+            wheelRoot.position = head + flat.normalized * (.5f * scale) + Vector3.down * (.12f * scale);   // in front of you, a little low
+            wheelRoot.rotation = Quaternion.LookRotation(wheelRoot.position - head);
+            wheelRoot.localScale = Vector3.one * scale;
+            wheelRoot.gameObject.SetActive(true);
+            Buzz(0, .25f, .04f); ShardSfx.UI("open");
+        }
+        if (!controller) { CloseWheel(); return; }
+
+        // which item the stick points at (the nearest filled slot by angle)
+        var s = wheelStick.ReadValue<Vector2>();
+        int pick = -1;
+        if (s.magnitude > .5f)
+        {
+            float a = Mathf.Atan2(s.x, s.y) * Mathf.Rad2Deg, best = float.MaxValue;
+            for (int i = 0; i < wheelIcons.Count; i++)
+            {
+                if (ItemFor(i) == null) continue;
+                float d = Mathf.Abs(Mathf.DeltaAngle(a, i * 360f / wheelIcons.Count));
+                if (d < best && d < 60f) { best = d; pick = i; }
+            }
+        }
+        if (pick != wheelPick && pick >= 0) Buzz(0, .15f, .02f);   // tick as you move between items
+        wheelPick = pick;
+
+        for (int i = 0; i < wheelIcons.Count; i++)
+        {
+            var item = ItemFor(i);
+            wheelIcons[i].sprite = item == null ? null : item.icon ? item.icon : Inventory.IconFor(item.id, item.name);
+            wheelIcons[i].enabled = wheelIcons[i].sprite;
+            bool on = i == wheelPick, home = held && heldSlot == i;
+            wheelRings[i].color = on ? gold : item == null ? new Color(.85f, .92f, 1f, .2f) : home ? new Color(gold.r, gold.g, gold.b, .55f) : new Color(.85f, .92f, 1f, .8f);
+            wheelRings[i].rectTransform.localScale = Vector3.one * (on ? 1.2f : 1f);
+        }
+        var chosen = wheelPick >= 0 ? ItemFor(wheelPick) : null;
+        wheelName.text = chosen == null ? "TILT LEFT STICK" : held && heldSlot == wheelPick ? "PUT AWAY " + chosen.name.ToUpperInvariant() : chosen.name.ToUpperInvariant();
+
+        if (wheelButton.IsPressed()) return;
+        // let go: take the chosen item into the right hand (or the left, if only that controller is tracked)
+        int slot = wheelPick; CloseWheel();
+        if (slot < 0) return;
+        if (held && heldSlot == slot) { PutAway(); Buzz(1, .3f, .05f); ShardlightHUD.PlayChime(7); return; }
+        int side = hasHand[1] ? 1 : 0;
+        gripping[side] = false;   // the item stays in your hand; squeeze and let go of grip to throw or drop it
+        Draw(slot, side);
+    }
+    void CloseWheel()
+    {
+        if (!wheelOpen) return;
+        wheelOpen = false; wheelPick = -1;
+        if (wheelRoot) wheelRoot.gameObject.SetActive(false);
     }
 
     void Body(float dt)   // where your shoulders and hips are: follows your head, turns when you turn
@@ -281,16 +493,17 @@ public sealed class WristInventory : MonoBehaviour
             var h = side == 0 ? sys.leftHand : sys.rightHand;
             if (!sys.running || !h.isTracked) continue;
             if (!J(h, XRHandJointID.Palm, out var palm) || !J(h, XRHandJointID.Wrist, out var w) || !J(h, XRHandJointID.MiddleProximal, out var mp) ||
-                !J(h, XRHandJointID.IndexProximal, out var ip) || !J(h, XRHandJointID.LittleProximal, out var lp) || !J(h, XRHandJointID.ThumbTip, out var tt) ||
-                !J(h, XRHandJointID.IndexTip, out var it) || !J(h, XRHandJointID.MiddleTip, out var mt) || !J(h, XRHandJointID.RingTip, out var rt)) continue;
+                !J(h, XRHandJointID.IndexProximal, out var ip) || !J(h, XRHandJointID.LittleProximal, out var lp) ||
+                !J(h, XRHandJointID.MiddleTip, out var mt) || !J(h, XRHandJointID.RingTip, out var rt)) continue;
             pos = space.TransformPoint(palm);
             Vector3 along = space.TransformDirection(mp - w).normalized, thumbSide = space.TransformDirection(ip - lp).normalized;
             itemRot = Quaternion.LookRotation(Vector3.ProjectOnPlane(along, thumbSide), thumbSide);   // held things stick out of the thumb side of your fist
             aim = side == 0 ? Vector3.Cross(along, Vector3.up) : Vector3.Cross(Vector3.up, along);
             if (aim.sqrMagnitude < .01f) aim = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
             aim.Normalize();
-            float gap = Vector3.Distance(tt, it), fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
-            pinch = gap < (pinching[side] ? pinchRelease : pinchStart);
+            float fist = (Vector3.Distance(mt, palm) + Vector3.Distance(rt, palm)) * .5f;
+            pinch = J(h, XRHandJointID.ThumbTip, out var tt) && J(h, XRHandJointID.IndexTip, out var it) &&
+                    Vector3.Distance(tt, it) < (pinching[side] ? pinchRelease : pinchStart);
             grip = fist < (gripping[side] ? .08f : .06f);                                       // make a fist to grab from a holster
             isHand[side] = true;
             return true;
@@ -331,7 +544,15 @@ public sealed class WristInventory : MonoBehaviour
         held = Model(item.id, item.name); heldId = item.id; heldKind = kind; heldSide = side; heldSlot = slot;
         var rb = held.AddComponent<Rigidbody>(); rb.isKinematic = true;
         foreach (var c in held.GetComponentsInChildren<Collider>()) { c.isTrigger = false; IgnorePlayer(c); }
-        if (kind == "sword" || kind == "torch") held.AddComponent<ItemHit>().damage = DamageOf(kind);   // swing it into things
+        handSword = kind == "sword" && isHand[side] && ShardArmy.Running;
+        openTime = lostSwordTime = 0;
+        bladeReady = false;
+        if (kind == "sword" || kind == "torch")
+        {
+            var hit = held.AddComponent<ItemHit>();
+            hit.damage = DamageOf(kind);
+            hit.trackedSword = kind == "sword";
+        }
         if (kind == "bow") bowString = held.transform.Find("String");
         Inventory.Select(Inventory.Items.IndexOf(item));
         Buzz(side, .6f, .08f); ShardlightHUD.PlayChime(7);
@@ -343,7 +564,8 @@ public sealed class WristInventory : MonoBehaviour
         EndDraw();
         var go = held; string id = heldId, kind = heldKind; int slot = heldSlot;
         held = null; heldId = heldKind = null; heldSide = heldSlot = -1;
-        if (AtHolster(go, slot)) { Destroy(go); Buzz(side, .4f, .05f); ShardlightHUD.PlayChime(7); return; }
+        if (isHand[side] && AtHolster(go, slot)) { Destroy(go); Buzz(side, .4f, .05f); ShardlightHUD.PlayChime(7); return; }
+        if (go.TryGetComponent<ItemHit>(out var hit)) hit.trackedSword = false;
         var rb = go.GetComponent<Rigidbody>(); rb.isKinematic = false; rb.linearVelocity = ThrowVelocity(side) * throwBoost;
         if (kind == "bomb") { bombs = Mathf.Max(0, bombs - 1); StartCoroutine(Fuse(go)); return; }   // thrown: the fuse is lit
         var grab = go.AddComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();   // pick it back up like any object...
@@ -379,6 +601,16 @@ public sealed class WristInventory : MonoBehaviour
         var t = side == 0 ? trigL : trigR; if (!t.WasPressedThisFrame() || isHand[side]) return;
         if (heldKind == "potion") DrinkNow();
         else if (heldKind == "bow" && !drawing) Shoot(held.transform.position + bowAim[side] * .3f, bowAim[side]);
+        else if (heldKind == "bomb")   // throw a lit bomb where the controller points; you keep the bomb bag
+        {
+            if (bombs <= 0) { Empty("bomb"); return; }
+            bombs--;
+            var b = Model(heldId, "bomb"); b.transform.SetPositionAndRotation(held.transform.position, held.transform.rotation);
+            foreach (var c in b.GetComponentsInChildren<Collider>()) IgnorePlayer(c);
+            b.AddComponent<Rigidbody>().linearVelocity = bowAim[side] * (12f * scale) + Vector3.up * (3f * scale);
+            StartCoroutine(Fuse(b));
+            Buzz(side, .5f, .08f);
+        }
     }
 
     // ---- bow: grip near it with your free hand, pull back, let go. Further = faster. A short tug doesn't fire.
@@ -475,6 +707,13 @@ public sealed class WristInventory : MonoBehaviour
             }
         }
         if (ShardlightKeys.Down("Hold item")) { if (held) PutAway(); else TakeOut(); showUntil = Time.unscaledTime + 2f; }   // F / Triangle
+        if (vr && heldSide >= 0)
+        {
+            // A tracked weapon belongs to the hand until released or replaced via a hotkey.
+            aiming = ShardlightHUD.Aiming = false;
+            Hotbar();
+            return;
+        }
         bool locked = Cursor.lockState == CursorLockMode.Locked;               // (the click that locks the cursor isn't a use)
         if ((locked && wasLocked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) || (pad != null && pad.rightTrigger.wasPressedThisFrame)) Use();   // click / R2
         bool aimHeld = (locked && Mouse.current != null && Mouse.current.rightButton.isPressed) || (pad != null && pad.leftTrigger.isPressed);                           // right mouse / L2
@@ -506,10 +745,17 @@ public sealed class WristInventory : MonoBehaviour
         held.transform.localRotation = Quaternion.Euler(60f, -15f, 0f);
         ShardlightHUD.PlayChime(7);
     }
-    void PutAway() { EndDraw(); if (held) Destroy(held); held = null; heldId = heldKind = null; heldSide = heldSlot = -1; busy = false; }
+    void PutAway() { handSword = bladeReady = false; EndDraw(); if (held) Destroy(held); held = null; heldId = heldKind = null; heldSide = heldSlot = -1; busy = false; }
     void Hotbar()
     {
         if (!barFade) return;
+        if (vr)
+        {
+            if (!desktopOpen && Time.unscaledTime >= showUntil && barFade.alpha <= 0f) return;
+            var bar = barFade.transform;
+            bar.SetPositionAndRotation(view.transform.TransformPoint(0, -.32f, .85f), view.transform.rotation);
+            bar.localScale = Vector3.one * (.00085f * scale / Mathf.Max(.0001f, ui.lossyScale.x));
+        }
         barFade.alpha = Mathf.MoveTowards(barFade.alpha, desktopOpen || Time.unscaledTime < showUntil ? 1f : 0f, Time.unscaledDeltaTime * 4f);
         for (int i = 0; i < cells.Count; i++)
         {
@@ -547,21 +793,45 @@ public sealed class WristInventory : MonoBehaviour
                 var label = Text(m, new Vector2(0, -78), new Vector2(240, 30), 20, gold); label.characterSpacing = 4;
                 markers.Add(m); rings.Add(ring); marks.Add(icon); labels.Add(label);
             }
+            // controller item wheel: one circle per holster, clockwise from the top
+            wheelRings.Clear(); wheelIcons.Clear(); wheelOpen = false;
+            wheelRoot = Rect("Item Wheel", ui, Vector2.zero, new Vector2(460, 460));
+            var back = Image(Rect("Backdrop", wheelRoot, Vector2.zero, new Vector2(460, 460)), new Color(dark.r, dark.g, dark.b, .7f)); back.sprite = Ring();
+            for (int i = 0; i < holsters.Count; i++)
+            {
+                float a = i * 2f * Mathf.PI / holsters.Count;
+                var cell = Rect("Slot " + holsters[i].label, wheelRoot, new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * 160f, new Vector2(100, 100));
+                var ring = Image(cell, Color.white); ring.sprite = Ring();
+                var icon = Image(Rect("Icon", cell, Vector2.zero, new Vector2(60, 60)), Color.white); icon.preserveAspect = true;
+                var label = Text(cell, new Vector2(0, -64), new Vector2(200, 26), 16, gold); label.characterSpacing = 3; label.text = holsters[i].label.ToUpperInvariant();
+                wheelRings.Add(ring); wheelIcons.Add(icon);
+            }
+            wheelName = Text(wheelRoot, Vector2.zero, new Vector2(180, 60), 18, gold); wheelName.characterSpacing = 3;
+            wheelRoot.gameObject.SetActive(false);
         }
-        else      // hotbar at the bottom of the screen
+        // Keep desktop shortcuts available while the XR hand UI remains active.
         {
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var sc = ui.gameObject.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = .5f;
-            barFade = ui.gameObject.AddComponent<CanvasGroup>(); barFade.alpha = 0f;
+            RectTransform bar = ui;
+            if (vr)
+            {
+                bar = Rect("Keyboard hotbar", ui, Vector2.zero, new Vector2(900, 120));
+            }
+            else
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                var sc = ui.gameObject.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = .5f;
+            }
+            barFade = bar.gameObject.AddComponent<CanvasGroup>(); barFade.alpha = 0f;
+            if (vr) barFade.blocksRaycasts = false;
             int n = Mathf.Min(9, holsters.Count);
             for (int i = 0; i < n; i++)
             {
-                var cell = Rect("Slot " + (i + 1), ui, new Vector2((i - (n - 1) / 2f) * 96f, -470), new Vector2(84, 84));
+                var cell = Rect("Slot " + (i + 1), bar, new Vector2((i - (n - 1) / 2f) * 96f, vr ? 0 : -470), new Vector2(84, 84));
                 cells.Add(Image(cell, dark));
                 var icon = Image(Rect("Icon", cell, new Vector2(0, 2), new Vector2(60, 60)), Color.white); icon.preserveAspect = true;
                 var num = Text(cell, new Vector2(-30, 30), new Vector2(24, 24), 16, gold); num.text = (i + 1).ToString();
             }
-            barName = Text(ui, new Vector2(0, -402), new Vector2(900, 30), 18, gold); barName.characterSpacing = 4;
+            barName = Text(bar, new Vector2(0, vr ? 68 : -402), new Vector2(900, 30), 18, gold); barName.characterSpacing = 4;
         }
     }
     static Sprite Ring()   // a thin soft circle
@@ -577,13 +847,13 @@ public sealed class WristInventory : MonoBehaviour
         tex.Apply(); return ringSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(.5f, .5f));
     }
 
-    void OnDisable() { wheel?.Disable(); desktopOpen = false; reaching = false; }
+    void OnDisable() { wheel?.Disable(); desktopOpen = false; reaching = false; CloseWheel(); }
     void OnEnable() { wheel?.Enable(); }
     void OnDestroy()
     {
         PutAway();
         foreach (var l in loose) if (l.go) Destroy(l.go);
-        wheel?.Dispose(); gripL?.Dispose(); gripR?.Dispose(); trigL?.Dispose(); trigR?.Dispose();
+        wheel?.Dispose(); wheelButton?.Dispose(); wheelStick?.Dispose(); gripL?.Dispose(); gripR?.Dispose(); trigL?.Dispose(); trigR?.Dispose();
         if (overlay) Destroy(overlay);
         if (Instance == this) Instance = null;
     }

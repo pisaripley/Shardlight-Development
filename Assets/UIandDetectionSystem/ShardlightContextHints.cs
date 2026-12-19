@@ -32,7 +32,9 @@ public class ShardlightContextHints : MonoBehaviour
         {
             string act = best.Usable && best.Verb != "" ? "   " + Button("Interact", vr) + " " + best.Verb : "";
             if (vr && best.Usable && best.kind == ShardlightInteractable.Kind.Food && best.eatByMouth) act += "  <size=85%>(or bring it to your mouth)</size>";
-            ShardlightHUD.SetContext("{" + best.displayName + "}" + act + "\n<size=85%><alpha=#DD>" + best.EffectText + "</size>");
+            string line = "{" + best.displayName + "}" + act + (string.IsNullOrEmpty(best.EffectText) ? "" : "\n<size=85%><alpha=#DD>" + best.EffectText + "</size>");
+            if (vr) VRWorldPrompt.Show(best, line);   // VR: floats above the thing itself, not in the HUD corner
+            else ShardlightHUD.SetContext(line);
             return;
         }
 
@@ -53,5 +55,5 @@ public class ShardlightContextHints : MonoBehaviour
         }
     }
 
-    static string Button(string action, bool vr) => vr ? "{Trigger}" : "{" + ShardlightKeys.Name(action) + "}";
+    static string Button(string action, bool vr) => vr ? (QuestHands.Tracked ? "{Right middle pinch}" : "{Trigger}") : "{" + ShardlightKeys.Name(action) + "}";
 }

@@ -14,6 +14,7 @@ public class Damageable : MonoBehaviour
     public static System.Action<GolemGuardAI> InvincibleHit;
     public float maxHealth = -1f, reformTime = 30f;
     float health, flash, top, ghost = 1f, ghostWait; GolemGuardAI golem; Renderer[] rends; MaterialPropertyBlock mpb;
+    bool soldier;
     Transform bar; RectTransform fill, ghostFill; CanvasGroup barFade;
 
     public static GameObject Root(Collider c)
@@ -42,6 +43,7 @@ public class Damageable : MonoBehaviour
     }
     void Awake()
     {
+        soldier = TryGetComponent<IronSoldier>(out _);
         golem = GetComponent<GolemGuardAI>(); rends = GetComponentsInChildren<Renderer>(); mpb = new MaterialPropertyBlock();
         var rb = GetComponent<Rigidbody>();
         if (maxHealth <= 0f) maxHealth = golem ? 100f : Mathf.Clamp(40f * (rb ? rb.mass : 1f), 20f, 150f);   // heavier props take more
@@ -57,8 +59,8 @@ public class Damageable : MonoBehaviour
     {
         var go = new GameObject(name + " Health Bar", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
         go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-        bar = go.transform; ((RectTransform)bar).sizeDelta = new Vector2(100f, 12f); bar.localScale = Vector3.one * (golem ? .012f : .006f);
-        barFade = go.GetComponent<CanvasGroup>(); barFade.alpha = 0f;
+        bar = go.transform; ((RectTransform)bar).sizeDelta = new Vector2(100f, 12f); bar.localScale = Vector3.one * (golem ? .012f : soldier ? .009f : .006f);
+        barFade = go.GetComponent<CanvasGroup>(); barFade.alpha = soldier ? 1f : 0f;
         Box(new Color(0f, 0f, 0f, .65f), -2f, 104f, 16f);
         ghostFill = Box(new Color(1f, .9f, .75f, .85f), 0f, 100f, 10f);
         fill = Box(new Color(.9f, .22f, .2f), 0f, 100f, 10f);
@@ -79,7 +81,7 @@ public class Damageable : MonoBehaviour
         if (Camera.main) bar.rotation = Quaternion.LookRotation(bar.position - Camera.main.transform.position);   // always faces you
         ghost = v > ghost ? v : Time.time > ghostWait ? Mathf.MoveTowards(ghost, v, dt * .6f) : ghost;
         fill.sizeDelta = new Vector2(100f * v, 10f); ghostFill.sizeDelta = new Vector2(100f * ghost, 10f);
-        barFade.alpha = Mathf.MoveTowards(barFade.alpha, health > 0f && health < maxHealth ? 1f : 0f, dt * 4f);
+        barFade.alpha = Mathf.MoveTowards(barFade.alpha, health > 0f && (soldier || health < maxHealth) ? 1f : 0f, dt * 4f);
     }
     void OnDestroy() { if (bar) Destroy(bar.gameObject); }
     public void Take(float amount)
@@ -150,6 +152,7 @@ public class Damageable : MonoBehaviour
 public class ItemHit : MonoBehaviour
 {
     public float damage = 25f, minSpeed = 2.5f; public bool arrow;
+    [System.NonSerialized] public bool trackedSword; // VR blade sweep owns soldier hits while held
     float next, speed, born = -1f; Vector3 last; bool started;
     // Checked every frame against golem bodies, so it works without colliders and while a VR hand holds it
     // (held items move kinematically, which gives no collision events or speed).
@@ -170,6 +173,32 @@ public class ItemHit : MonoBehaviour
         Vector3 now = transform.position;
         speed = Time.deltaTime > 0f ? Vector3.Distance(now, last) / Time.deltaTime : 0f;
         if (next > Time.time || (!arrow && speed < minSpeed)) { last = now; return; }
+        // Kinematic VR swings may never receive a physics contact. Sweep the
+        // whole segment against the nearest soldier before checking Watchers.
+        var travel = now - last;
+        float distance = travel.magnitude;
+        var ray = new Ray(last, travel);
+        IronSoldier target = null;
+        if (!trackedSword) foreach (var soldier in IronSoldier.Active)
+        {
+            var body = soldier.Body;
+            if (body.ClosestPoint(last) == last) { target = soldier; distance = 0; break; }
+            if (distance > 0 && body.Raycast(ray, out var hit, distance))
+            { target = soldier; distance = hit.distance; }
+        }
+        if (target)
+        {
+            next = arrow ? float.MaxValue : Time.time + .5f;
+            if (arrow)
+            {
+                if (TryGetComponent<Rigidbody>(out var rb)) rb.isKinematic = true;
+                transform.position = ray.GetPoint(distance);
+                transform.SetParent(target.transform, true);
+            }
+            last = now;
+            Damageable.HitObject(target.gameObject, damage);
+            return;
+        }
         foreach (var g in FindObjectsByType<GolemGuardAI>(FindObjectsSortMode.None))
         {
             if (!g.isActiveAndEnabled) continue;
@@ -193,6 +222,7 @@ public class ItemHit : MonoBehaviour
     }
     void OnCollisionEnter(Collision c)
     {
+        if (trackedSword && c.collider.GetComponentInParent<IronSoldier>()) return;
         if (arrow && Time.time >= next) Debug.Log($"[Arrow] hit {c.collider.name}", c.collider);
         if (Time.time < next || Mathf.Max(c.relativeVelocity.magnitude, speed) < minSpeed || ShardlightHUD.IsPlayer(c.collider) || c.collider.GetComponentInParent<GolemGuardAI>()) return;   // golems are handled in Update
         next = arrow ? float.MaxValue : Time.time + .3f;   // arrows hit once, then stick

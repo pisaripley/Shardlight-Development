@@ -232,7 +232,7 @@ public class ShardlightCredits : MonoBehaviour
         secL = Img(Rect("Section Line", root), new Color(gold.r, gold.g, gold.b, 0f)).rectTransform; Place(secL, new Vector2(0, 300), new Vector2(0, 1.5f));
         secR = Img(Rect("Section Line", root), new Color(gold.r, gold.g, gold.b, 0f)).rectTransform; Place(secR, new Vector2(0, 300), new Vector2(0, 1.5f));
         tally = Label(root, "", 17, ink * new Color(1, 1, 1, .5f), TextAlignmentOptions.Center); tally.characterSpacing = 3; Place(tally.rectTransform, new Vector2(0, -352), new Vector2(1300, 34));   // bottom centre, clear of the glass
-        skipHint = Label(root, vr ? "Hold B to skip" : ShardlightKeys.UsingGamepad ? (ShardlightKeys.PlayStation ? "Hold Circle to skip" : "Hold B to skip") : "Hold Esc to skip", 16, ink * new Color(1, 1, 1, .35f), TextAlignmentOptions.Center); skipHint.characterSpacing = 4; Place(skipHint.rectTransform, new Vector2(0, -400), new Vector2(600, 30));
+        skipHint = Label(root, vr ? "Hold right thumb + middle or B to skip" : ShardlightKeys.UsingGamepad ? (ShardlightKeys.PlayStation ? "Hold Circle to skip" : "Hold B to skip") : "Hold Esc to skip", 16, ink * new Color(1, 1, 1, .35f), TextAlignmentOptions.Center); skipHint.characterSpacing = 4; Place(skipHint.rectTransform, new Vector2(0, -400), new Vector2(600, 30));
     }
 
     void BuildIntro()
@@ -327,7 +327,7 @@ public class ShardlightCredits : MonoBehaviour
         if (src && src.isPlaying && src.clip && Mathf.Abs(src.time - t) > .06f) t = src.time;   // stay locked to the song
 
         // skip: hold for a moment so it can't happen by accident
-        holdSkip = skip.IsPressed() ? holdSkip + dt : 0f;
+        holdSkip = (skip.IsPressed() || (UnityEngine.XR.XRSettings.isDeviceActive && QuestHands.HoldingSelect)) ? holdSkip + dt : 0f;
         if (holdSkip > .8f && fadeOut < 0f) fadeOut = 0f;
         skipHint.alpha = Mathf.Lerp(skipHint.alpha, (t < 5f || skip.IsPressed()) ? .5f : 0f, dt * 3f);
 

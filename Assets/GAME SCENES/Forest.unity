@@ -30604,7 +30604,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 272282862}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 272282866}
@@ -42722,7 +42722,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 366388085}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 366388089}
@@ -50610,7 +50610,7 @@ GameObject:
   - component: {fileID: 431494609}
   m_Layer: 2
   m_Name: Forest Player (XR + WASD)
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -50712,10 +50712,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 017c5e3933235514c9520e1dace2a4b2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  jumpHeight: 0.9
-  maxJumpHeight: 1.2
-  gravity: -15
-  maxCarrySpeed: 6
   m_ActionAssets:
   - {fileID: -944628639613478452, guid: c348712bda248c246b8c49b3db54643f, type: 3}
 --- !u!143 &431494613
@@ -71606,7 +71602,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 605473063}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 605473067}
@@ -129268,7 +129264,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1071601226}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 07aaccfa1bc2417d8fbd0d9e2e102c2c, type: 3}
+  m_Script: {fileID: 11500000, guid: 7bc13014b36243819373082cd37b7eb0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_XRHandTrackingEvents: {fileID: 1071601230}
@@ -184286,7 +184282,8 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: These crystals remember the light. The Shard of Sight sleeps beside them.
+  - text: These crystals grew where the Shard of Sight fell. They remember the light,
+      and they show what was hidden.
     choices: []
     next: -2
     completeObjectiveId: 
@@ -184297,10 +184294,21 @@ MonoBehaviour:
     giveItemId: 
     giveItemName: 
     giveItemDescription: 
-  - text: Take it. Then follow the path the trees open for you. It leads home, though
-      you won't like what home has become.
+  - text: Two shards now. The last, Echo, flew home. Back to where it all started.
     choices: []
     next: -2
+    completeObjectiveId: 
+    addObjectiveId: 
+    objectiveText: 
+    voice: {fileID: 0}
+    voiceId: 
+    giveItemId: 
+    giveItemName: 
+    giveItemDescription: 
+  - text: Follow the path the trees open for you. It leads home, though you won't
+      like what home has become.
+    choices: []
+    next: -1
     completeObjectiveId: 
     addObjectiveId: 
     objectiveText: 

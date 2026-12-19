@@ -16,6 +16,8 @@ public class NPCDialogue : MonoBehaviour, IInteractable
         public string completeObjectiveId, addObjectiveId, objectiveText;
         [Tooltip("Recorded line (optional). Or drop a file at Resources/Voice/<NPC name>/<line number>.")] public AudioClip voice;
         [Tooltip("Optional: play Resources/Voice/<this id> instead.")] public string voiceId;
+        [Tooltip("If this story flag is set (e.g. puzzle:throne_sigils), skip this line and jump to If Flag Go To instead.")] public string ifFlag;
+        public int ifFlagGoTo = -1;
         public string giveItemId, giveItemName;
         [TextArea(1, 3)] public string giveItemDescription;
     }

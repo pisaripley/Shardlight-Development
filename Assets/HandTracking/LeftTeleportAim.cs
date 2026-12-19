@@ -53,7 +53,7 @@ namespace Project.HandTracking
             if (!line) return;
             line.enabled = false; marker.SetActive(false);
             if (!rig || !rig.CameraFloorOffsetObject || !teleportation || !teleportation.isActiveAndEnabled ||
-                !Project.Forest.PlayerRuntimeMode.VRActive || ShardlightMenus.IsOpen ||
+                !Project.Forest.PlayerRuntimeMode.VRActive || ShardlightMenus.IsOpen || ShardlightHUD.SafetyOpen || ShardlightFail.Showing || Story.MovementLocked || QuestHands.Walk ||
                 (WristInventory.Instance && WristInventory.Instance.IsOpen) ||
                 (hub && (!hub.GameplayEnabled || (hub.settings && hub.settings.IsOpen))))
             { armed = wasPinched = false; return; }

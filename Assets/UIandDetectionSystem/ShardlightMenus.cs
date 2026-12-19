@@ -40,6 +40,11 @@ public class ShardlightMenus : MonoBehaviour
 
     public static ShardlightMenus Instance { get; private set; }
     public static bool IsOpen => Instance && Instance.screen != Screen.None;
+    /// Talking to someone: the world keeps running and you can walk away (which ends the conversation).
+    public static bool InDialogue => Instance && Instance.screen == Screen.Dialogue;
+    /// A menu that should stop the player moving (anything open except dialogue).
+    public static bool BlocksPlayer => IsOpen && !InDialogue;
+    [Tooltip("Walking this far (metres) from the person you're talking to ends the conversation.")] public float dialogueLeaveDistance = 3.5f;
 
     Screen screen, back;
     static Material overlay;   // VR: menus draw over walls, like the HUD
@@ -59,7 +64,7 @@ public class ShardlightMenus : MonoBehaviour
     // menu items: text only, lit by light (no boxes). Animated in AnimateTheme.
     class Item { public Button b; public TextMeshProUGUI t; public Image line, l, r, bg; public bool lit; public float k; public float baseSpacing; }
     readonly List<Item> items = new List<Item>();
-    InputAction navStick, navSubmit; bool stickHeld; float awayTime;   // VR: thumbstick + A/trigger navigation, menu follows you back
+    InputAction navStick, navRight, navSubmit; bool stickHeld; float awayTime;   // VR: thumbstick + A/trigger navigation, menu follows you back
     Image artA, artB; TextMeshProUGUI artTitle; Image loadShard;      // loading slideshow
     class Glass { public RectTransform rt; public Image img, glint; public float speed, spin, tumble, phase, depth; }
     readonly List<Glass> glass = new List<Glass>(); static Sprite[] glassSprites; static Sprite glintSprite;
@@ -78,7 +83,7 @@ public class ShardlightMenus : MonoBehaviour
 
     // ---------------------------------------------------------------- setup
     void Awake() { if (Instance && Instance != this) { enabled = false; return; } Instance = this; }
-    void OnDestroy() { pauseIn?.Dispose(); invIn?.Dispose(); interactIn?.Dispose(); navStick?.Dispose(); navSubmit?.Dispose(); if (Instance == this) { Instance = null; Time.timeScale = 1f; } }
+    void OnDestroy() { pauseIn?.Dispose(); invIn?.Dispose(); interactIn?.Dispose(); navStick?.Dispose(); navRight?.Dispose(); navSubmit?.Dispose(); if (Instance == this) { Instance = null; Time.timeScale = 1f; } }
 
     void Start()
     {
@@ -112,9 +117,12 @@ public class ShardlightMenus : MonoBehaviour
             overlay = new Material(Shader.Find("UI/Default")); overlay.SetFloat("unity_GUIZTestMode", 8f);
             // VR: a wide, room-sized view (about 115 degrees at 2.4 m), not a small screen in front of your face.
             // More canvas = everything spreads out; the farther, larger scale keeps text bigger to the eye than before.
-            vrDistance = 2.4f; vrScale = .0029f;
-            root.sizeDelta = new Vector2(2600, 1500); root.localScale = Vector3.one * vrScale * (Camera.main ? Mathf.Abs(Camera.main.transform.lossyScale.x) : 1f);
+            // About 75 x 50 degrees at 2.4 m: fills the comfortable middle of the view, all of it readable without turning.
+            vrDistance = 2.4f; vrScale = .0019f;
+            root.sizeDelta = new Vector2(2000, 1150); root.localScale = Vector3.one * vrScale * (Camera.main ? Mathf.Abs(Camera.main.transform.lossyScale.x) : 1f) / Mathf.Max(.001f, Mathf.Abs(transform.lossyScale.x));   // the UI object itself may be scaled (x4 in the Prologue)
             var tracked = Type.GetType("UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster, Unity.XR.Interaction.Toolkit");
+            canvas.worldCamera = Camera.main;
+            go.AddComponent<GraphicRaycaster>(); // Mouse on the same world-space menu.
             if (tracked != null) go.AddComponent(tracked);          // lets controller rays click the buttons
         }
         else
@@ -136,6 +144,7 @@ public class ShardlightMenus : MonoBehaviour
                 var teleport = gameObject.AddComponent<Project.HandTracking.LeftTeleportAim>();
                 teleport.controllerTeleport = false; // Existing XRI controller teleport remains in charge.
             }
+            if (!GetComponent<VRLocomotion>()) gameObject.AddComponent<VRLocomotion>();   // VR: left stick walks, click it to sprint
         }
         soundscape = gameObject.AddComponent<ShardlightAudio>();
         ApplySettings();
@@ -147,6 +156,7 @@ public class ShardlightMenus : MonoBehaviour
         string g = "<color=#" + ColorUtility.ToHtmlStringRGB(gold) + ">", e = "</color>", gap = "      ";
         bool atTop = screen == Screen.Main;                                  // nothing to go back to on the title screen
         string backWord = screen == Screen.Pause ? "Resume" : "Back";
+        if (vr && QuestHands.Tracked) return "Look at a button  •  Right thumb + middle to select" + (atTop ? "" : "  •  Hold right thumb + ring to go back");
         if (vr) return g + "Trigger" + e + "  Select" + (atTop ? "" : gap + g + "Menu" + e + "  " + backWord);
         if (ShardlightKeys.UsingGamepad)
         {
@@ -168,20 +178,24 @@ public class ShardlightMenus : MonoBehaviour
     void Update()
     {
         AnimateTheme();
+        if (vr && ShardlightHUD.SafetyOpen) return;
+        bool handBack = vr && QuestHands.Back;
+        bool handSelect = vr && QuestHands.Select;
         if (ShardlightCredits.Playing || ShardlightFail.Showing) return;   // the credits handle their own input (hold Esc / B to skip)
         if (soundscape && soundscape.InTrial)   // Echo Trial running: it handles its own input
         {
-            if (soundscape.Tick(pauseIn.WasPressedThisFrame(), interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
+            if (soundscape.Tick(handBack || pauseIn.WasPressedThisFrame(), handSelect || interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) Show(Screen.Pause);
             return;
         }
         if (footer) footer.text = FooterText();   // follows whichever device you last touched
         if (waiting != null) { CaptureKey(); return; }
-        if (vr && screen != Screen.None) VrMenu();
-        bool satchelOpen = !vr && wristInventory && wristInventory.IsOpen;
+        if (vr && screen != Screen.None && VrMenu()) return;
+        bool satchelOpen = wristInventory && wristInventory.DesktopOpen;
         bool padBack = backIn.WasPressedThisFrame() && (satchelOpen || (screen != Screen.None && screen != Screen.Main && screen != Screen.Dialogue && screen != Screen.Loading));
-        if (pauseIn.WasPressedThisFrame() || padBack)
+        if (screen == Screen.Dialogue && (handBack || pauseIn.WasPressedThisFrame() || backIn.WasPressedThisFrame())) { EndDialogue(); return; }   // Esc / Start / Menu / B: stop talking
+        if (handBack || pauseIn.WasPressedThisFrame() || padBack)
         {
-            if (!vr && wristInventory && wristInventory.IsOpen) { wristInventory.ToggleDesktop(); return; }
+            if (satchelOpen) { wristInventory.ToggleDesktop(); return; }
             if (screen == Screen.None) Show(Screen.Pause);
             else if (screen == Screen.Keys) Show(Screen.Controls);
             else if (screen == Screen.Access) Show(Screen.Settings);
@@ -189,9 +203,9 @@ public class ShardlightMenus : MonoBehaviour
             else if (Sub(screen)) Show(back);
             else if (screen == Screen.Pause) Show(Screen.None);
         }
-        else if ((invIn.WasPressedThisFrame() || ShardlightKeys.Down("Inventory")) && !vr && wristInventory && screen == Screen.None)
+        else if ((invIn.WasPressedThisFrame() || ShardlightKeys.Down("Inventory")) && wristInventory && screen == Screen.None)
             wristInventory.ToggleDesktop();
-        else if (!vr && ShardlightKeys.Down("Controls") && (screen == Screen.None || screen == Screen.Controls))
+        else if (ShardlightKeys.Down("Controls") && (screen == Screen.None || screen == Screen.Controls))
             Show(screen == Screen.Controls ? Screen.None : Screen.Controls);   // H: controls on/off
 
         if (screen == Screen.Dialogue) { Dialogue(); return; }
@@ -207,33 +221,86 @@ public class ShardlightMenus : MonoBehaviour
             else if (vr)
             {
                 float best = float.MaxValue;
-                foreach (var c in Physics.OverlapSphere(cam.position, interactRange, ~0, QueryTriggerInteraction.Collide))
+                // Let the player see and select all four runes from the objective marker.
+                // Other interactions retain their normal range.
+                foreach (var c in Physics.OverlapSphere(cam.position, Mathf.Max(4.5f, interactRange), ~0, QueryTriggerInteraction.Collide))
                 {
                     var i = c.GetComponentInParent<IInteractable>(); if (i == null) continue;
-                    Vector3 to = c.transform.position - cam.position;
-                    if (Vector3.Angle(cam.forward, to) < 50f && to.sqrMagnitude < best) { best = to.sqrMagnitude; found = i; }
+                    bool rune = i is RuneStone;
+                    if (!rune && (c.ClosestPoint(cam.position) - cam.position).sqrMagnitude > interactRange * interactRange) continue;
+                    Vector3 to = c.bounds.center - cam.position;
+                    float ang = Vector3.Angle(cam.forward, to), score = to.magnitude * (1f + ang / 20f);   // what you're facing wins over what's merely closest
+                    if (rune && ang < 10f) score = ang * .01f;
+                    if (ang < (rune ? 16f : 50f) && score < best) { best = score; found = i; }
                 }
             }
         }
-        if (found != focus && found != null) { if (vr) ShardlightHUD.ShowHint("Pull the {trigger} to " + found.Prompt.ToLower(), 2.5f); else Narrator.Say("Press " + ShardlightKeys.Name("Interact") + " to " + found.Prompt.ToLower()); }
+        if (found != focus && found != null) Narrator.Say((vr ? "Pinch right thumb and middle finger or pull the trigger to " : "Press " + ShardlightKeys.Name("Interact") + " to ") + found.Prompt.ToLower());
         focus = found;
+        // VR: the prompt floats above the thing itself (ShardlightContextHints draws its own, richer one for ShardlightInteractables)
+        if (vr && focus is Component fc && !(focus is ShardlightInteractable)) VRWorldPrompt.Show(fc, (QuestHands.Tracked ? "{Right middle pinch}   " : "{Trigger}   ") + focus.Prompt);
         if (prompt) prompt.text = focus != null ? "<color=#" + ColorUtility.ToHtmlStringRGB(gold) + ">[" + ShardlightKeys.Name("Interact") + "]</color>  " + focus.Prompt : "";
-        if (focus != null && (interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) { ShardlightHUD.PlayChime(7); focus.Interact(); }
+        if (focus != null && (handSelect || interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact"))) { ShardlightHUD.PlayChime(7); focus.Interact(); }
     }
 
     // VR: thumbstick up/down moves between options, A chooses (the laser and trigger work too).
     // If you turn away from an open menu, it glides back in front of you.
-    void VrMenu()
+    bool keyboardSelection;
+    bool VrMenu()
     {
         if (navStick == null)
         {
             navStick = new InputAction("Menu stick", InputActionType.PassThrough, "<XRController>{RightHand}/{Primary2DAxis}"); navStick.AddBinding("<XRController>{LeftHand}/{Primary2DAxis}"); navStick.Enable();
             navSubmit = new InputAction("Menu choose", InputActionType.Button, "<XRController>{RightHand}/{PrimaryButton}"); navSubmit.Enable();
+            navRight = new InputAction("Reply stick", InputActionType.PassThrough, "<XRController>{RightHand}/{Primary2DAxis}"); navRight.Enable();   // dialogue: left stick walks, right stick picks a reply
         }
-        if (screen != Screen.Dialogue && screen != Screen.Loading && items.Count > 0 && EventSystem.current)
+        // (dialogue too: A continues, or picks the highlighted choice; left/right or up/down moves between choices)
+        items.RemoveAll(x => !x.b);   // dialogue lines replace their buttons
+        if (screen != Screen.Loading && items.Count > 0 && EventSystem.current)
         {
-            float y = navStick.ReadValue<Vector2>().y;
-            int at = items.FindIndex(x => x.b && x.b.gameObject == EventSystem.current.currentSelectedGameObject);
+            var s = (screen == Screen.Dialogue ? navRight : navStick).ReadValue<Vector2>();
+            float y = screen == Screen.Dialogue && Mathf.Abs(s.x) > Mathf.Abs(s.y) ? -s.x : s.y;   // dialogue choices sit in a row
+            int at = items.FindIndex(x => x.b.gameObject == EventSystem.current.currentSelectedGameObject);
+            // Gaze targets the actual world-space button. Do not confirm a stale selection.
+            int lookedAt = -1;
+            if (QuestHands.Select || Mathf.Abs(y) > .7f) keyboardSelection = false;
+            if (!keyboardSelection && QuestHands.Tracked && Camera.main)
+            {
+                var cam = Camera.main.transform;
+                var ray = new Ray(cam.position, cam.forward);
+                for (int i = 0; i < items.Count; ++i)
+                {
+                    var button = items[i].b;
+                    if (!button.isActiveAndEnabled || !button.IsInteractable()) continue;
+                    var rect = (RectTransform)button.transform;
+                    if (new Plane(rect.forward, rect.position).Raycast(ray, out var distance) &&
+                        rect.rect.Contains(rect.InverseTransformPoint(ray.GetPoint(distance))))
+                    {
+                        lookedAt = i;
+                        if (at != i) EventSystem.current.SetSelectedGameObject(button.gameObject);
+                        break;
+                    }
+                }
+            }
+            var keys = Keyboard.current;
+            if (keys != null)
+            {
+                bool previous = keys.upArrowKey.wasPressedThisFrame || keys.leftArrowKey.wasPressedThisFrame;
+                bool nextKey = keys.downArrowKey.wasPressedThisFrame || keys.rightArrowKey.wasPressedThisFrame;
+                if (previous || nextKey)
+                {
+                    keyboardSelection = true;
+                    int index = at < 0 ? 0 : (at + (previous ? -1 : 1) + items.Count) % items.Count;
+                    EventSystem.current.SetSelectedGameObject(items[index].b.gameObject);
+                    return true;
+                }
+                if (keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame)
+                {
+                    var button = items[at < 0 ? 0 : at].b;
+                    if (button.isActiveAndEnabled && button.IsInteractable()) button.onClick.Invoke();
+                    return true;
+                }
+            }
             if (Mathf.Abs(y) > .7f && !stickHeld)
             {
                 stickHeld = true;
@@ -241,24 +308,24 @@ public class ShardlightMenus : MonoBehaviour
                 EventSystem.current.SetSelectedGameObject(items[next].b.gameObject);
             }
             else if (Mathf.Abs(y) < .3f) stickHeld = false;
-            if (navSubmit.WasPressedThisFrame() && at >= 0 && items[at].b) items[at].b.onClick.Invoke();
+            // right trigger also continues a line with no choices (with choices, point and pull, or use A)
+            bool noChoices = screen == Screen.Dialogue && npc != null && (npc.lines[line].choices == null || npc.lines[line].choices.Length == 0);
+            bool press = navSubmit.WasPressedThisFrame() || (noChoices && interactIn.WasPressedThisFrame());
+            if (QuestHands.Select && (lookedAt >= 0 || noChoices))
+            {
+                if (noChoices) Advance(); else items[lookedAt].b.onClick.Invoke();
+                return true;
+            }
+            if (press) { if (at < 0) at = 0; items[at].b.onClick.Invoke(); return true; }
         }
-        var cam = Camera.main ? Camera.main.transform : null; if (!cam) return;
-        var flat = Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized; if (flat.sqrMagnitude < .01f) return;
-        float away = Vector3.Angle(flat, Vector3.ProjectOnPlane(root.forward, Vector3.up));
-        awayTime = away > 55f ? awayTime + Time.unscaledDeltaTime : (away < 8f ? 0f : awayTime);
-        if (awayTime > vrRecenterAfter)
-        {
-            float scale = Mathf.Max(.001f, Mathf.Abs(cam.lossyScale.x)), k = 1f - Mathf.Exp(-5f * Time.unscaledDeltaTime);
-            root.position = Vector3.Lerp(root.position, cam.position + flat * vrDistance * scale + Vector3.down * (.1f * scale), k);
-            root.rotation = Quaternion.Slerp(root.rotation, Quaternion.LookRotation(flat), k);
-        }
+        return false;
     }
 
     // ---------------------------------------------------------------- screens
     void Show(Screen s)
     {
         if (Sub(s)) back = Sub(screen) ? back : screen;
+        keyboardSelection = false;
         screen = s;
         if (s == Screen.Main || s == Screen.Loading) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Main);   // menu music (Resources/Music)
         else if (s == Screen.Pause) ShardlightMenuMusic.Set(ShardlightMenuMusic.Mode.Pause);                    // same tune, softer and muffled
@@ -267,8 +334,9 @@ public class ShardlightMenus : MonoBehaviour
         if (page) Destroy(page.gameObject);
         motes.Clear(); emblemHalo = null; items.Clear(); glass.Clear(); artA = artB = loadShard = null; artTitle = null;
         bool open = s != Screen.None;
-        Time.timeScale = open ? 0f : 1f;                                       // world pauses behind menus and dialogue
-        if (desktopPlayer) desktopPlayer.enabled = !open;                      // frees the mouse for clicking
+        bool blocks = open && s != Screen.Dialogue;                            // dialogue doesn't pause the world or stop you moving
+        Time.timeScale = blocks ? 0f : 1f;                                     // world pauses behind menus
+        if (desktopPlayer) desktopPlayer.enabled = !blocks;                    // frees the mouse for clicking
         if (prompt) prompt.gameObject.SetActive(!open);
         if (!open) return;
         if (vr && Camera.main)                                                 // VR: menu appears in front of you and stays put (comfortable)
@@ -388,13 +456,13 @@ public class ShardlightMenus : MonoBehaviour
                     cols.gameObject.AddComponent<LayoutElement>().preferredHeight = 560;
                     var row = cols.gameObject.AddComponent<HorizontalLayoutGroup>(); row.spacing = 40; row.childControlWidth = row.childControlHeight = true; row.childForceExpandWidth = true;
                     Label(cols, Keys("CONTROLLERS",
-                        "Walk", "Left stick (where you look)", "Turn", "Right stick", "Teleport", "Aim left controller at the floor, click left stick",
-                        "Climb", "Squeeze grip on a wall and pull", "Items", "Reach to a holster on your body, squeeze grip", "Put away", "Let go at the same spot",
-                        "Bow", "Grip the string with your other hand, pull, let go", "Throw", "Let go mid-swing (bombs light)", "Melee", "Just swing the controller", "Pray", "Hold B", "Interact", "Right trigger", "Menu", "Left menu button"), 19, textColor, TextAlignmentOptions.TopLeft);
+                        "Walk", "Left stick (where you look)", "Sprint", "Click left stick (uses stamina)", "Turn", "Right stick left / right", "Teleport", "Push right stick forward, aim, let go",
+                        "Climb", "Squeeze grip on a wall and pull", "Items", "Hold " + ShardlightKeys.VRName("Inventory") + ", tilt left stick, let go", "Put away", "Pick the same item again",
+                        "Use", "Trigger: shoot, throw a bomb, drink", "Bow", "Or grip the string with your other hand, pull, let go", "Throw / drop", "Squeeze grip, let go mid-swing", "Melee", "Just swing the controller", "Pray", "Hold " + ShardlightKeys.VRName("Pray"), "Interact", "Right trigger", "Menu", "Left menu button"), 19, textColor, TextAlignmentOptions.TopLeft);
                     Label(cols, Keys("HANDS",
-                        "Walk", "Right pinch, then drag like a joystick", "Turn", "Turn your body", "Climb", "Make a fist on a wall and pull",
-                        "Items", "Reach to a holster on your body, pinch or make a fist", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
-                        "Pray", "Press your palms together at your chest", "Start", "Raise one fist up, the other down"), 19, textColor, TextAlignmentOptions.TopLeft);
+                        "Walk", "Hold left thumb to middle, look ahead", "Turn", "Turn your body", "Select", "Look and pinch right thumb + middle",
+                        "Items", "Make a fist at a holster", "Put away", "Let go at the same spot", "Bow", "Pinch near it with your other hand, pull back, let go",
+                        "Pause", "Hold right thumb + ring", "Start", "Hold right thumb + middle"), 19, textColor, TextAlignmentOptions.TopLeft);
                 }
                 else if (ShardlightKeys.UsingGamepad)   // playing on a controller: show its buttons
                 {
@@ -477,11 +545,16 @@ public class ShardlightMenus : MonoBehaviour
                 break;
             case Screen.Dialogue:
                 var d = Rect("Dialogue", page);
-                d.anchorMin = d.anchorMax = d.pivot = new Vector2(.5f, 0f); d.anchoredPosition = new Vector2(0, vr ? 140 : 170); d.sizeDelta = new Vector2(1100, 260);
-                Img(d, panel); Img(Rect("Edge", d, new Vector2(0, 128), new Vector2(1100, 3)), gold);
-                dlgName = Label(d, npc.npcName.ToUpper(), 22, gold, TextAlignmentOptions.TopLeft, FontStyles.Bold); Place(dlgName.rectTransform, new Vector2(0, 100), new Vector2(1040, 36));
-                dlgText = Label(d, "", 26, textColor, TextAlignmentOptions.TopLeft); Place(dlgText.rectTransform, new Vector2(0, 20), new Vector2(1040, 110));
-                dlgChoices = Rect("Choices", d, new Vector2(0, -85), new Vector2(1040, 70));
+                // VR: centred just under eye level (about 10 degrees down) so it reads without looking down; desktop: bottom of the screen
+                if (vr) { d.anchorMin = d.anchorMax = d.pivot = new Vector2(.5f, .5f); d.anchoredPosition = new Vector2(0, -110); }
+                else { d.anchorMin = d.anchorMax = d.pivot = new Vector2(.5f, 0f); d.anchoredPosition = new Vector2(0, 170); }
+                // VR: narrower (about 50 degrees, so a line reads without turning your head), taller and larger text
+                float dw = vr ? 800 : 1100, dh = vr ? 340 : 260;
+                d.sizeDelta = new Vector2(dw, dh);
+                Img(d, panel); Img(Rect("Edge", d, new Vector2(0, dh / 2 - 2), new Vector2(dw, 3)), gold);
+                dlgName = Label(d, npc.npcName.ToUpper(), vr ? 26 : 22, gold, TextAlignmentOptions.TopLeft, FontStyles.Bold); Place(dlgName.rectTransform, new Vector2(0, dh / 2 - 30), new Vector2(dw - 60, 36));
+                dlgText = Label(d, "", vr ? 30 : 26, textColor, TextAlignmentOptions.TopLeft); Place(dlgText.rectTransform, new Vector2(0, vr ? 15 : 20), new Vector2(dw - 60, vr ? 170 : 110));
+                dlgChoices = Rect("Choices", d, new Vector2(0, -dh / 2 + 45), new Vector2(dw - 60, 70));
                 var h = dlgChoices.gameObject.AddComponent<HorizontalLayoutGroup>(); h.spacing = 12; h.childForceExpandWidth = true; h.childControlWidth = h.childControlHeight = true;
                 ShowLine(line);
                 break;
@@ -499,6 +572,8 @@ public class ShardlightMenus : MonoBehaviour
 
     void ShowLine(int i)
     {
+        for (int hop = 0; hop < 8 && i >= 0 && i < npc.lines.Length && !string.IsNullOrEmpty(npc.lines[i].ifFlag) && Story.Has(npc.lines[i].ifFlag); hop++)
+            i = npc.lines[i].ifFlagGoTo;                       // that line no longer applies (e.g. its puzzle is already done)
         if (i < 0 || i >= npc.lines.Length) { var done = npc; ShardVoice.Stop(); ShardMissions.Talked(done.npcName); Show(Screen.None); done.onFinished.Invoke(); return; }
         line = i; typed = 0f;
         var l = npc.lines[i];
@@ -508,27 +583,46 @@ public class ShardlightMenus : MonoBehaviour
         foreach (Transform c in dlgChoices) Destroy(c.gameObject);
         if (l.choices != null && l.choices.Length > 0)
             for (int c = 0; c < l.choices.Length; c++) { var ch = l.choices[c]; Button(dlgChoices, (c + 1) + ". " + ch.text, () => ShowLine(ch.goTo)); }
-        else Button(dlgChoices, vr ? "Continue" : "[E] Continue", Advance);
+        else Button(dlgChoices, vr ? "Continue (right middle pinch / A)" : "[E] Continue", Advance);
+        int added = l.choices != null && l.choices.Length > 0 ? l.choices.Length : 1;   // (the old buttons are still children until the frame ends)
+        if (vr && EventSystem.current && dlgChoices.childCount >= added) EventSystem.current.SetSelectedGameObject(dlgChoices.GetChild(dlgChoices.childCount - added).gameObject);   // first new one highlighted, so A works straight away
         ShardlightHUD.PlayChime(8);
         Narrator.Say(npc.npcName + ". " + l.text);
         ShardVoice.SpeakLine(npc, i);                         // recorded voice + talking animation
     }
 
+    float lastAdvance = -9f;
     void Advance()
     {
+        if (Time.unscaledTime - lastAdvance < .35f) return;   // one press = one step (a trigger press and the laser's click land together)
+        lastAdvance = Time.unscaledTime;
         var l = npc.lines[line];
         if (dlgText.maxVisibleCharacters < l.text.Length) { typed = 9999f; return; }   // first press finishes the line
         if (l.choices == null || l.choices.Length == 0) ShowLine(l.next >= 0 ? l.next : l.next == -1 ? -1 : line + 1);
     }
 
+    /// Ends a conversation early (walked away, or pressed Back / Menu). Counts as having spoken to them.
+    void EndDialogue()
+    {
+        var done = npc; ShardVoice.Stop(); if (done) ShardMissions.Talked(done.npcName);
+        Show(Screen.None);
+    }
+
     void Dialogue()
     {
+        if (!npc) { Show(Screen.None); return; }
+        var cam = Camera.main;
+        if (cam)
+        {
+            Vector3 a = cam.transform.position, b = npc.transform.position; a.y = b.y = 0f;
+            if (Vector3.Distance(a, b) > dialogueLeaveDistance) { EndDialogue(); return; }   // walked away
+        }
         var l = npc.lines[line];
         dlgText.text = l.text;
         typed += Time.unscaledDeltaTime * 45f;                                 // typewriter
         dlgText.maxVisibleCharacters = Mathf.Min(l.text.Length, (int)typed);
         bool hasChoices = l.choices != null && l.choices.Length > 0;
-        if (!vr && (interactIn.WasPressedThisFrame() || ShardlightKeys.Down("Interact")) && (!hasChoices || dlgText.maxVisibleCharacters < l.text.Length)) Advance();
+        if (((!vr && interactIn.WasPressedThisFrame()) || ShardlightKeys.Down("Interact")) && (!hasChoices || dlgText.maxVisibleCharacters < l.text.Length)) Advance();
         var kb = Keyboard.current;
         if (hasChoices && kb != null)
             for (int c = 0; c < l.choices.Length && c < 3; c++)
